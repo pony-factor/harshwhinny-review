@@ -84,7 +84,7 @@ function createSessionAdapter({vscode,repository,project,createHandoff,openWorkf
 }
 
 async function reviewInSweetiebot({vscode,sweetiebotRoot,directory,baseRef,repository,approvePrompt,signal,
-  checks=[],approveCheck,onProgress}){
+  checks=[],approveCheck,relatedCheckouts=[],onProgress}){
   // sweetiebotRoot is the trusted installed extension root, never the reviewed
   // checkout. Import the host's own transport and project configuration.
   const host=path.join(sweetiebotRoot,"extension");
@@ -95,7 +95,7 @@ async function reviewInSweetiebot({vscode,sweetiebotRoot,directory,baseRef,repos
   const adapter=createSessionAdapter({vscode,repository,project,createHandoff,openWorkflow,chatgptMergeUrl,approvePrompt});
   try{
     const checkEvidence=await runApprovedChecks({directory,baseRef,checks,approveCheck,signal});
-    return await reviewCheckout({directory,baseRef,runSession:adapter.runSession,signal,checks:checkEvidence,onProgress});
+    return await reviewCheckout({directory,baseRef,runSession:adapter.runSession,signal,checks:checkEvidence,relatedCheckouts,onProgress});
   }
   finally{adapter.dispose();}
 }
