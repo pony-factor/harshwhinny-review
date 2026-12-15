@@ -53,6 +53,7 @@ test("publication uses exact revisions and nonblocking review",async()=>{
   const request=async(route,opts)=>{calls.push([route,opts]);if(opts)return {id:1};if(route.includes("?"))return [];return {state:"open",head:{sha:head},base:{sha:base}};};
   assert.deepEqual(await publishReview({request,repository:"owner/repo",number:1,review}),{id:1});
   assert.equal(calls.at(-1)[1].body.event,"COMMENT");
+  assert.match(calls.at(-1)[1].body.body,/No local checks supplied/);
   await assert.rejects(publishReview({request,repository:"owner/repo",number:1,review:{...review,complete:false}}),/complete/);
 });
 
@@ -86,4 +87,20 @@ test("one GPT session reviews all changed files sequentially and synthesizes loc
   assert.equal(new Set(calls.map(x=>x.sessionId)).size,1);
   assert.deepEqual(calls.map(x=>x.round),[0,1,2]);
   assert.equal(review.checkEvidence[0].status,"failed");
+});
+
+test("GPT may inspect recorded test logs but cannot issue shell requests",async t=>{
+  const {root,base}=await fixture(t);
+  const head=execFileSync("git",["rev-parse","HEAD"],{cwd:root}).toString().trim();
+  const checks=[{head,label:"npm test",status:"failed",exitCode:2,output:"specific assertion failure"}];
+  const review=await reviewCheckout({directory:root,baseRef:base,checks,runSession:async input=>{
+    if(input.kind==="summary")return {summary:"Failed test"};
+    if(input.round===0)return {requests:[{checkIndex:0}]};
+    assert.match(input.prompt,/specific assertion failure/);
+    return {findings:[],notes:"Checked the recorded failure"};
+  }});
+  assert.equal(review.complete,true);
+  const blocked=await reviewCheckout({directory:root,baseRef:base,checks,runSession:async input=>
+    input.kind==="summary"?{summary:"Incomplete"}:{requests:[{command:"npm test"}]}});
+  assert.equal(blocked.complete,false);
 });

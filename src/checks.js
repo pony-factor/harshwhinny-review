@@ -21,7 +21,7 @@ function normalizeCheckEvidence(items,head){
   return items.map(item=>{
     if(!item||item.head!==head||typeof item.label!=="string"||item.label.length>120||
       !["passed","failed","unavailable","skipped"].includes(item.status)||
-      (item.exitCode!==null&&!Number.isInteger(item.exitCode)))throw Error("Check evidence does not match the checkout");
+      (item.status==="passed"?item.exitCode!==0:item.status==="failed"?(!Number.isInteger(item.exitCode)||item.exitCode===0):item.exitCode!==null))throw Error("Check evidence does not match the checkout");
     return {head,label:item.label,status:item.status,exitCode:item.exitCode,output:tail(item.output)};
   });
 }

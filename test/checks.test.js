@@ -25,6 +25,7 @@ test("fixed checks are opt-in and preserve actual exit status",async t=>{
   assert.equal(results[1].status,"failed");assert.match(results[1].output,/assertion/);
   await assert.rejects(runApprovedChecks({directory:root,baseRef:head,checks:["arbitrary command"]}),/supported/);
   assert.throws(()=>normalizeCheckEvidence(results,"other-head"),/checkout/);
+  assert.throws(()=>normalizeCheckEvidence([{...results[1],status:"passed"}],head),/checkout/);
 });
 test("test-induced tracked modifications prevent a review",async t=>{
   const {root,head}=await fixture(t);
