@@ -1,0 +1,29 @@
+"use strict";
+// Pass Kefania's verified codex-pony App request, never a CLI or user fallback.
+async function publishReview({request,repository,number,review}){
+  if(typeof request!=="function"||!/^[\w.-]+\/[\w.-]+$/.test(repository)||!Number.isSafeInteger(number)||number<1||
+    !review?.complete||!Array.isArray(review.findings)||!Array.isArray(review.omitted)||review.omitted.length||
+    review.reviewed!==review.total||!/^[a-f0-9]{40}$/i.test(review.head||"")||!/^[a-f0-9]{40}$/i.test(review.base||""))
+    throw Error("Only complete revision-bound reviews may be published");
+  const route="repos/"+repository+"/pulls/"+number;
+  async function check(){
+    const pr=await request(route);
+    if(pr.state!=="open"||pr.head?.sha!==review.head||pr.base?.sha!==review.base)throw Error("PR revisions changed");
+  }
+  await check();
+  const marker="<!-- harshwhinny-review:"+review.head+":"+review.base+" -->";
+  for(let page=1;page<=20;page++){
+    const prior=await request(route+"/reviews?per_page=100&page="+page);
+    if(!Array.isArray(prior))throw Error("Unable to check duplicate reviews");
+    if(prior.some(x=>x.user?.login==="codex-pony[bot]"&&x.body?.includes(marker)))return {existing:true};
+    if(prior.length<100)break;
+    if(page===20)throw Error("Review history exceeds verification limit");
+  }
+  await check();
+  const fence=String.fromCharCode(96).repeat(3);
+  return request(route+"/reviews",{method:"POST",body:{commit_id:review.head,event:"COMMENT",
+    body:review.summary+"\n\nReviewed "+review.reviewed+" of "+review.total+" changed files.\n\n"+marker,
+    comments:review.findings.map(x=>({path:x.path,side:x.side,line:x.line,
+      body:x.body+(x.suggestion?"\n\n"+fence+"suggestion\n"+x.suggestion+"\n"+fence:"")}))}});
+}
+module.exports={publishReview};

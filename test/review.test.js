@@ -1,0 +1,53 @@
+"use strict";
+const test=require("node:test"),assert=require("node:assert/strict");
+const fs=require("node:fs/promises"),os=require("node:os"),path=require("node:path");
+const {execFileSync}=require("node:child_process");
+const {openCheckout,reviewCheckout,findingsFor}=require("../src");
+const {changedLines}=require("../src/checkout");
+const {publishReview}=require("../src/publish");
+async function fixture(t){
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"harshwhinny-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const git=(...args)=>execFileSync("git",args,{cwd:root,stdio:["ignore","pipe","pipe"]}).toString().trim();
+  git("init");git("config","user.name","Test");git("config","user.email","test@example.org");
+  await fs.writeFile(path.join(root,"caller.js"),"callValidator();\n");
+  await fs.writeFile(path.join(root,"validator.js"),"old();\n");
+  await fs.writeFile(path.join(root,".env"),"test-secret\n");
+  git("add",".");git("commit","-m","base");const base=git("rev-parse","HEAD");
+  await fs.writeFile(path.join(root,"validator.js"),"newCall();\n");
+  git("add",".");git("commit","-m","change");
+  return {root,base};
+}
+test("indexes current checkout and excludes protected paths",async t=>{
+  const {root,base}=await fixture(t),index=await openCheckout(root,base);
+  assert.deepEqual(index.names,["validator.js"]);
+  assert.match((await index.read("caller.js")).text,/callValidator/);
+  assert.ok((await index.read(".env")).omitted);
+  assert.ok((await index.read("../outside")).omitted);
+  assert.equal((await index.search("callValidator")).hits[0].name,"caller.js");
+});
+test("session requests related evidence and produces anchored suggestion",async t=>{
+  const {root,base}=await fixture(t);let id;
+  const review=await reviewCheckout({directory:root,baseRef:base,runSession:async input=>{
+    if(input.kind==="summary")return {summary:"Review complete"};
+    if(input.round===0){id=input.sessionId;return {requests:[{path:"caller.js",startLine:1,endLine:1}]};}
+    assert.equal(input.sessionId,id);assert.match(input.prompt,/callValidator/);
+    return {findings:[{path:"validator.js",side:"RIGHT",line:1,body:"Check caller compatibility",suggestion:"old();"}],notes:"Checked caller"};
+  }});
+  assert.equal(review.complete,true);assert.equal(review.findings.length,1);
+});
+test("rejects dirty checkout and invented anchors",async t=>{
+  const {root,base}=await fixture(t);
+  await fs.writeFile(path.join(root,"validator.js"),"dirty");
+  await assert.rejects(openCheckout(root,base),/uncommitted/);
+  assert.throws(()=>findingsFor({findings:[{path:"a",line:99,side:"RIGHT",body:"fake"}],notes:""},{name:"a",lines:changedLines("@@ -1 +1 @@\n-old\n+new\n")}),/Invalid changed-line/);
+});
+test("publication uses exact revisions and nonblocking review",async()=>{
+  const head="a".repeat(40),base="b".repeat(40);
+  const review={complete:true,head,base,summary:"Summary",reviewed:1,total:1,omitted:[],findings:[{path:"a",side:"RIGHT",line:1,body:"Finding"}]};
+  const calls=[];
+  const request=async(route,opts)=>{calls.push([route,opts]);if(opts)return {id:1};if(route.includes("?"))return [];return {state:"open",head:{sha:head},base:{sha:base}};};
+  assert.deepEqual(await publishReview({request,repository:"owner/repo",number:1,review}),{id:1});
+  assert.equal(calls.at(-1)[1].body.event,"COMMENT");
+  await assert.rejects(publishReview({request,repository:"owner/repo",number:1,review:{...review,complete:false}}),/complete/);
+});
