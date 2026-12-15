@@ -31,7 +31,7 @@ test("feedback is explicit, scoped, and persistent",async t=>{
 test("independent verifier filters speculative findings and fails closed on malformed answers",async()=>{
   const index={head:"a",base:"b",patch:async()=>({patch:"+line",lines:new Set(["RIGHT:1"])}),read:async()=>({text:"line"})};
   const findings=[{path:"a.js",side:"RIGHT",line:1,body:"speculative"},{path:"a.js",side:"RIGHT",line:1,body:"confirmed"}];
-  const result=await verifyFindings({index,findings,runVerifier:async input=>({confirmed:input.round===1,reason:"Independent reasoning"})});
+  const result=await verifyFindings({index,findings,runVerifier:async input=>({confirmed:input.round===1,reason:"Independent reasoning",...(input.round===1?{quotes:[{path:"a.js",version:"head",line:1,text:"line"}]}:{})})});
   assert.deepEqual(result.verified,[findings[1]]);assert.equal(result.rejected.length,1);
   await assert.rejects(verifyFindings({index,findings,runVerifier:async()=>({confirmed:"yes"})}),/Invalid/);
 });
