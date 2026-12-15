@@ -13,11 +13,12 @@ async function fixture(t){
 }
 test("fixed checks are opt-in and preserve actual exit status",async t=>{
   const {root,head}=await fixture(t);let executions=0;
+  const canonicalRoot=await fs.realpath(root);
   const results=await runApprovedChecks({directory:root,baseRef:head,checks:["test","playwright"],
     approveCheck:async check=>check.name==="playwright",
     execute:async(command,args,options)=>{
       executions++;assert.equal(command,process.execPath);
-      assert.equal(args[0],path.join(root,"node_modules","@playwright","test","cli.js"));
+      assert.equal(args[0],path.join(canonicalRoot,"node_modules","@playwright","test","cli.js"));
       assert.equal(options.shell,false);
       throw Object.assign(Error("failed"),{code:1,stdout:"one failed",stderr:"assertion"});
     }});
