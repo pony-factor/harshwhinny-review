@@ -167,3 +167,26 @@ test("added and deleted files identify absent versions without pretending source
   }});
   assert.equal(review.complete,true);assert.deepEqual(seen.sort(),["added","deleted"]);
 });
+
+test("Gitleaks gate blocks before any model or embedding call",async t=>{
+  const {root,base}=await fixture(t);
+  const checkout=await openCheckout(root,base);
+  const report=revision=>({revision,scope:"full-snapshot",complete:true,exitCode:0,report:[]});
+  const gitleaksReports={head:report(checkout.head),base:report(checkout.ancestor)};
+  // A finding in the old snapshot also prevents sharing a removed secret.
+  gitleaksReports.base.report=[{Secret:"synthetic-private-secret",Match:"synthetic-private-secret"}];
+  let calls=0;
+  await assert.rejects(reviewCheckout({directory:root,baseRef:base,gitleaksReports,
+    graphOptions:{embed:async()=>{calls++;return [1];},embeddingModel:"test"},
+    runSession:async()=>{calls++;return {};}}),error=>{
+      assert.match(error.message,/Gitleaks gate/);
+      assert.doesNotMatch(error.message,/synthetic-private-secret/);
+      return true;
+    });
+  assert.equal(calls,0);
+  gitleaksReports.base.report=[];
+  const result=await reviewCheckout({directory:root,baseRef:base,gitleaksReports,
+    runSession:async input=>input.kind==="summary"?{summary:"Reviewed"}:{findings:[],notes:"Checked"}});
+  assert.equal(result.complete,true);
+  assert.equal(result.secretScan.status,"host-attested empty reports");
+});
