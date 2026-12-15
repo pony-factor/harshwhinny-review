@@ -167,3 +167,24 @@ test("added and deleted files identify absent versions without pretending source
   }});
   assert.equal(review.complete,true);assert.deepEqual(seen.sort(),["added","deleted"]);
 });
+
+test("diff-aware lenses persist through evidence requests without another reviewer",async t=>{
+  const {root,base}=await fixture(t);
+  await fs.writeFile(path.join(root,"validator.js"),"for (const item of items) db.query(item);\n");
+  execFileSync("git",["add","validator.js"],{cwd:root});
+  execFileSync("git",["commit","-m","data change"],{cwd:root});
+  let rounds=0,session;
+  const review=await reviewCheckout({directory:root,baseRef:base,runSession:async input=>{
+    if(input.kind==="summary")return {summary:"Review complete"};
+    assert.equal(input.kind,"review");
+    if(!session)session=input.sessionId;
+    assert.equal(input.sessionId,session);
+    assert.match(input.prompt,/rolling deploys/);
+    assert.match(input.prompt,/backpressure/);
+    if(rounds++===0)return {requests:[{path:"caller.js",startLine:1,endLine:1}]};
+    return {findings:[],notes:"Reviewed"};
+  }});
+  assert.equal(review.complete,true);
+  assert.equal(rounds,2);
+  assert.deepEqual(review.notes[0].reviewLenses.selected,["database","performance"]);
+});
