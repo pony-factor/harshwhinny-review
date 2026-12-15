@@ -1,7 +1,7 @@
 "use strict";
 const {randomUUID}=require("node:crypto");
 const MAX_CONTEXT=24*1024;
-const key=f=>JSON.stringify([f.path,f.side,f.line,f.body]);
+const key=f=>JSON.stringify([f.path,f.side,f.startLine??f.line,f.line,f.body]);
 // Hosts supply separate session adapters. A host-declared family is not
 // model identity attestation; unknown or identical families never imply diversity.
 function createCouncil({runSession,runCouncil,runVerifier,primaryFamily,councilFamily,signal}){
@@ -70,7 +70,7 @@ function createCouncil({runSession,runCouncil,runVerifier,primaryFamily,councilF
       // Different patches for the exact same finding are a disagreement:
       // keep the defect but do not publish a conflicting one-click fix.
       const conflictingSuggestions=suggestions.size>1;
-      if(conflictingSuggestions)delete finding.suggestion;
+      if(conflictingSuggestions){delete finding.suggestion;delete finding.startLine;}
       else if(suggestions.size===1)finding.suggestion=[...suggestions][0];
       return {finding,seats,agreement:seats.length===2?(crossFamily?"cross-family agreement":"separate-session agreement"):"single reviewer",
         conflictingSuggestions,...(conflictingSuggestions?{alternatives:[...suggestions]}:{})};
