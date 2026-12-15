@@ -2,6 +2,7 @@
   "name": "harshwhinny-review",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "main": "src/index.js",
   "engines": {
     "node": ">=20"
