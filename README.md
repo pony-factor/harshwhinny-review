@@ -51,3 +51,7 @@ Pass approveProbe to a manually initiated review to enable GPT-generated Node.js
 ## License
 
 Harshwhinny Review is licensed under the [GNU Affero General Public License, version 3](LICENSE) (`AGPL-3.0-only`). Third-party components retain their own license terms and notices. See [upstream acknowledgments](docs/attribution/README.md) for the distinction between project inspiration and third-party software used by integrations. If you modify this program and let users interact with it remotely through a computer network, follow section 13's requirement to prominently offer those users the Corresponding Source of the version they interact with.
+
+## Structured review assessment
+
+The final GPT summary can include a bounded assessment of human review effort (1–5), change risk, security concerns, and test-coverage gaps. These model estimates are distinct from recorded check outcomes; they are not a security audit or approval to merge. Invalid supplied assessments fail validation, and older responses without assessment remain supported. The assessment is rendered as a separate section on user-approved publication. No labels, API inference, new review triggers, or configuration files are required. Inspired by [PR-Agent's review output](https://github.com/The-PR-Agent/pr-agent/blob/main/docs/docs/tools/review.md); implemented natively for the existing GPT web transport.
