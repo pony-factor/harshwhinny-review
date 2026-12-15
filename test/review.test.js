@@ -66,3 +66,24 @@ test("literal Git pathspecs cannot expand into unrelated diffs",async t=>{
   assert.match(change.patch,/literal\(\)/);
   assert.doesNotMatch(change.patch,/newCall/);
 });
+
+test("one GPT session reviews all changed files sequentially and synthesizes local checks",async t=>{
+  const {root,base}=await fixture(t);
+  const git=(...args)=>execFileSync("git",args,{cwd:root,stdio:["ignore","pipe","pipe"]}).toString().trim();
+  await fs.writeFile(path.join(root,"caller.js"),"newCall();\n");
+  git("add","caller.js");git("commit","-m","caller change");
+  const head=git("rev-parse","HEAD"),calls=[];
+  const review=await reviewCheckout({directory:root,baseRef:base,
+    checks:[{head,label:"npm test",status:"failed",exitCode:1,output:"assertion failed"}],
+    runSession:async input=>{
+      calls.push(input);
+      if(input.kind==="summary"){
+        assert.match(input.prompt,/assertion failed/);return {summary:"Tests failed"};
+      }
+      return {findings:[],notes:"Reviewed"};
+    }});
+  assert.equal(review.complete,true);assert.equal(review.reviewed,2);
+  assert.equal(new Set(calls.map(x=>x.sessionId)).size,1);
+  assert.deepEqual(calls.map(x=>x.round),[0,1,2]);
+  assert.equal(review.checkEvidence[0].status,"failed");
+});

@@ -39,3 +39,17 @@ test("cancellation closes the owned browser and local handoff",async()=>{
   await untilOpen(f,1);controller.abort(Error("cancelled"));await rejection;
   assert.equal(f.closed,1);assert.equal(f.disposed,1);f.adapter.dispose();
 });
+
+test("rejects a second concurrent GPT turn and accepts the next sequential file",async()=>{
+  const f=fixture();
+  const pending=f.adapter.runSession({kind:"review",sessionId:"one",round:0,prompt:"first"});
+  await assert.rejects(f.adapter.runSession({kind:"review",sessionId:"two",round:0,prompt:"parallel"}),/one GPT/);
+  await untilOpen(f,1);
+  await f.options.execute({version:1,repository:"owner/repo",results:[{sessionId:"one",round:0,answer:{findings:[],notes:"done"}}]});
+  await pending;
+  const second=f.adapter.runSession({kind:"summary",sessionId:"one",round:1,prompt:"summary"});
+  await untilOpen(f,2);
+  await f.options.execute({version:1,repository:"owner/repo",results:[{sessionId:"one",round:1,answer:{summary:"done"}}]});
+  assert.deepEqual(await second,{summary:"done"});
+  f.adapter.dispose();
+});
