@@ -168,6 +168,33 @@ test("added and deleted files identify absent versions without pretending source
   assert.equal(review.complete,true);assert.deepEqual(seen.sort(),["added","deleted"]);
 });
 
+test("optional council retains independent findings and keeps their prompts separate",async t=>{
+  const {root,base}=await fixture(t);
+  const primaryFinding={path:"validator.js",side:"RIGHT",line:1,body:"Primary-only defect"};
+  const secondFinding={path:"validator.js",side:"RIGHT",line:1,body:"Independent-only defect"};
+  let primaryId;
+  const review=await reviewCheckout({directory:root,baseRef:base,
+    runSession:async input=>{
+      primaryId=input.sessionId;
+      if(input.kind==="summary")return {summary:"Combined review"};
+      return {findings:[primaryFinding],notes:"Primary private notes"};
+    },
+    runCouncil:async input=>{
+      assert.notEqual(input.sessionId,primaryId);
+      assert.doesNotMatch(input.prompt,/Primary-only defect|Primary private notes/);
+      return {findings:[secondFinding],notes:"Independent notes"};
+    }});
+  assert.equal(review.complete,true);
+  assert.deepEqual(review.findings,[primaryFinding,secondFinding]);
+  assert.equal(review.council.counts.singleReviewer,2);
+  assert.match(review.summary,/2 single-reviewer finding/);
+  const incomplete=await reviewCheckout({directory:root,baseRef:base,
+    runSession:async input=>input.kind==="summary"?{summary:"Incomplete"}:{findings:[primaryFinding],notes:"done"},
+    runCouncil:async()=>({bad:true})});
+  assert.equal(incomplete.complete,false);
+  assert.equal(incomplete.council.counts.omitted,1);
+});
+
 test("diff-aware lenses persist through evidence requests without another reviewer",async t=>{
   const {root,base}=await fixture(t);
   await fs.writeFile(path.join(root,"validator.js"),"for (const item of items) db.query(item);\n");
