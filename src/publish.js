@@ -10,6 +10,9 @@ async function publishReview({request,repository,number,review}){
     review.reviewed!==review.total||!/^[a-f0-9]{40}$/i.test(review.head||"")||!/^[a-f0-9]{40}$/i.test(review.base||""))
     throw Error("Only complete revision-bound reviews may be published");
   const assessment=assessmentMarkdown(review.assessment);
+  for(const finding of review.findings){
+    if(finding.startLine!==undefined&&(finding.side!=="RIGHT"||typeof finding.suggestion!=="string"||!finding.suggestion.trim()||!Number.isSafeInteger(finding.startLine)||!Number.isSafeInteger(finding.line)||finding.startLine<1||finding.startLine>=finding.line||finding.line-finding.startLine>=20))throw Error("Invalid suggestion range");
+  }
   const checks=normalizeCheckEvidence(review.checkEvidence??[],review.head);
   const testSummary=checks.length?checks.map(item=>"- "+item.label+": "+item.status+(item.exitCode===null?"":" (exit "+item.exitCode+")")).join("\n"):"No local checks supplied.";
   const reproductions=normalizeReproductions(review.regressionEvidence??[],review.head,review.ancestor);
@@ -35,6 +38,7 @@ async function publishReview({request,repository,number,review}){
   return request(route+"/reviews",{method:"POST",body:{commit_id:review.head,event:"COMMENT",
     body:review.summary+assessment+"\n\nReviewed "+review.reviewed+" of "+review.total+" changed files.\n\n### Recorded local checks\n\n"+testSummary+reproductionSummary+probeSummary+"\n\n"+marker,
     comments:review.findings.map(x=>({path:x.path,side:x.side,line:x.line,
+      ...(x.startLine===undefined?{}:{start_line:x.startLine,start_side:"RIGHT"}),
       body:x.body+(x.suggestion?"\n\n"+fence+"suggestion\n"+x.suggestion+"\n"+fence:"")}))}});
 }
 module.exports={publishReview};
