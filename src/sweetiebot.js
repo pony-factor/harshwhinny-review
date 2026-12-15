@@ -85,7 +85,7 @@ function createSessionAdapter({vscode,repository,project,createHandoff,openWorkf
 }
 
 async function reviewInSweetiebot({vscode,sweetiebotRoot,directory,baseRef,repository,approvePrompt,signal,
-  checks=[],approveCheck,relatedCheckouts=[],graphOptions,feedbackDirectory,modelSession,verify=false,verifierSession,reproduce=[],approveReproduction,approveProbe,onProgress}){
+  checks=[],approveCheck,relatedCheckouts=[],graphOptions,feedbackDirectory,number,includeLinkedContext=false,modelSession,verify=false,verifierSession,reproduce=[],approveReproduction,approveProbe,onProgress}){
   // sweetiebotRoot is the trusted installed extension root, never the reviewed
   // checkout. Import the host's own transport and project configuration.
   const host=path.join(sweetiebotRoot,"extension");
@@ -96,15 +96,19 @@ async function reviewInSweetiebot({vscode,sweetiebotRoot,directory,baseRef,repos
   const adapter=createSessionAdapter({vscode,repository,project,createHandoff,openWorkflow,chatgptMergeUrl,approvePrompt});
   const verifier=verify&&!verifierSession?createSessionAdapter({vscode,repository,project,createHandoff,openWorkflow,chatgptMergeUrl,approvePrompt}):null;
   try{
+    let githubPullRequest;
+    if(includeLinkedContext){
+      try{githubPullRequest={repository,number,request:await verifiedAppRequest(sweetiebotRoot,directory)};}
+      catch(error){signal?.throwIfAborted();githubPullRequest={repository,number};}
+    }
     const checkEvidence=await runApprovedChecks({directory,baseRef,checks,approveCheck,signal});
     const reproductions=await reproduceRegressions({directory,baseRef,checks:reproduce,approve:approveReproduction,signal});
-    return await reviewCheckout({directory,baseRef,runSession:modelSession||adapter.runSession,runVerifier:verifierSession||verifier?.runSession,signal,checks:checkEvidence,relatedCheckouts,graphOptions,feedbackDirectory,reproductions,approveProbe,onProgress});
+    return await reviewCheckout({directory,baseRef,runSession:modelSession||adapter.runSession,runVerifier:verifierSession||verifier?.runSession,signal,checks:checkEvidence,relatedCheckouts,graphOptions,feedbackDirectory,githubPullRequest,reproductions,approveProbe,onProgress});
   }
   finally{adapter.dispose();verifier?.dispose();}
 }
 
-async function publishInSweetiebot({sweetiebotRoot,directory,repository,number,review,confirm}){
-  if(typeof confirm!=="function"||await confirm(review)!==true)throw Error("Review publication not confirmed");
+async function verifiedAppRequest(sweetiebotRoot,directory){
   const {resolveKefaniaFile}=require(path.join(sweetiebotRoot,"extension","codex","kefania","paths.js"));
   const filename=await resolveKefaniaFile(directory,path.join("src","github.js"));
   const {createGithubRequest}=await import(pathToFileURL(filename).href);
@@ -113,6 +117,12 @@ async function publishInSweetiebot({sweetiebotRoot,directory,repository,number,r
   const request=createGithubRequest({env:{...process.env,KEFANIA_GITHUB_AUTH:"app"}});
   const status=await request.status();
   if(status.githubLogin!=="codex-pony[bot]"||status.githubAuth!=="app")throw Error("Expected codex-pony App identity");
+  return request;
+}
+
+async function publishInSweetiebot({sweetiebotRoot,directory,repository,number,review,confirm}){
+  if(typeof confirm!=="function"||await confirm(review)!==true)throw Error("Review publication not confirmed");
+  const request=await verifiedAppRequest(sweetiebotRoot,directory);
   return publishReview({request,repository,number,review});
 }
 module.exports={createSessionAdapter,reviewInSweetiebot,publishInSweetiebot};
