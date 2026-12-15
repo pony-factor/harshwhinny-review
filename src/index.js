@@ -32,8 +32,8 @@ function findingsFor(result,change){
   });
 }
 async function evidence(index,request,testEvidence,related,graph,graphOptions){
-  if(typeof request?.symbol==="string")return graph?{definitions:lookup(graph,request.symbol)}:{omitted:"Persistent graph not enabled"};
-  if(typeof request?.semanticQuery==="string")return graph?searchGraph(graph,request.semanticQuery,{embed:graphOptions?.embed}):{omitted:"Persistent graph not enabled"};
+  if(typeof request?.symbol==="string")return graph?{definitions:lookup(graph,request.symbol)}:{omitted:"Graph not available"};
+  if(typeof request?.semanticQuery==="string")return graph?searchGraph(graph,request.semanticQuery,{embed:graphOptions?.embed}):{omitted:"Graph not available"};
   if(request?.repository!==undefined&&request.repository!=="local"){
     const match=related.find(item=>item.id===request.repository);
     if(!match)return {omitted:"Repository not approved for review"};
@@ -62,7 +62,7 @@ async function reviewCheckout({directory,baseRef,runSession,checks=[],relatedChe
   const testEvidence=normalizeCheckEvidence(checks,index.head);
   const regressionEvidence=normalizeReproductions(reproductions,index.head,index.ancestor);
   const related=await openRelated(relatedCheckouts,index);
-  const graph=graphOptions?await buildGraph(index,{...graphOptions,signal}):null;
+  const graph=await buildGraph(index,{...graphOptions,signal});
   const impactEvidence=graph?impact(graph,index.names):null;
   const feedback=feedbackDirectory?await relevantFeedback({root:index.root,storageDirectory:feedbackDirectory,paths:index.names}):[];
   if(runVerifier===runSession)throw Error("Verifier must be a separate session adapter");
