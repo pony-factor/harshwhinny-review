@@ -1,0 +1,7 @@
+# Original synthetic rule, solely for CI. Not a production ruleset.
+rules:
+  - id: fixture.eval
+    languages: [python]
+    severity: ERROR
+    message: Synthetic fixture
+    pattern: eval($VALUE)

@@ -153,3 +153,18 @@ jobs:
           path: npm-audit.json
           if-no-files-found: error
           retention-days: 7
+
+  semgrep-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: docker build --build-context semgrep-rules=tools/semgrep/test-rules --tag harshwhinny-semgrep:1.189.0 tools/semgrep
+      - run: node --test test/automatic-semgrep.test.js
+        env:
+          HARSHWHINNY_SEMGREP_SMOKE: '1'
