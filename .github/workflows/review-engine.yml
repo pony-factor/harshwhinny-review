@@ -6,26 +6,95 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: review-engine-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
+  syntax-and-metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/validate-repository.js
+      - run: git diff --exit-code
   tests:
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        node: [20, 22]
+        node: [20, 22, 24]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
       - run: npm install --no-audit --no-fund
       - run: npm test
+      - run: git diff --exit-code
+
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - name: Report coverage for all discovered tests
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --experimental-test-coverage | tee coverage.txt
+          {
+            echo '### Node test coverage'
+            echo '~~~text'
+            tail -n 100 coverage.txt
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: node-test-coverage
+          path: coverage.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  test-shards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: node --test --test-shard=${{ matrix.shard }}/3
 
   isolated-smoke:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -34,3 +103,53 @@ jobs:
       - run: node --test test/regression.test.js
         env:
           HARSHWHINNY_DOCKER_SMOKE: '1'
+
+  codegraph-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check for optional Codegraph runner
+        id: runner
+        shell: bash
+        run: |
+          if test -f tools/codegraph/Dockerfile; then
+            echo 'present=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'present=false' >> "$GITHUB_OUTPUT"
+            echo 'Optional Codegraph integration is not present in this revision.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.runner.outputs.present == 'true'
+        with:
+          node-version: 22
+      - if: steps.runner.outputs.present == 'true'
+        run: npm install --no-audit --no-fund
+      - if: steps.runner.outputs.present == 'true'
+        run: docker build --tag harshwhinny-codegraph:3.6.0 tools/codegraph
+      - if: steps.runner.outputs.present == 'true'
+        run: node --test test/codegraph-core.test.js
+        env:
+          HARSHWHINNY_CODEGRAPH_SMOKE: '1'
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - run: npm audit --omit=dev --audit-level=high --json > npm-audit.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: npm-dependency-audit
+          path: npm-audit.json
+          if-no-files-found: error
+          retention-days: 7
