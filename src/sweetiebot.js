@@ -85,7 +85,7 @@ function createSessionAdapter({vscode,repository,project,createHandoff,openWorkf
 }
 
 async function reviewInSweetiebot({vscode,sweetiebotRoot,directory,baseRef,repository,approvePrompt,signal,
-  checks=[],approveCheck,relatedCheckouts=[],graphOptions,rustCodegraph,scipIndexes,approveCodegraph,codeReviewGraph,feedbackDirectory,modelSession,verify=false,verifierSession,reproduce=[],approveReproduction,approveProbe,onProgress}){
+  checks=[],approveCheck,relatedCheckouts=[],graphOptions,rustCodegraph,scipIndexes,approveCodegraph,codeReviewGraph,feedbackDirectory,modelSession,verify=false,verifierSession,council=false,councilSession,primaryFamily,councilFamily,reproduce=[],approveReproduction,approveProbe,onProgress}){
   // sweetiebotRoot is the trusted installed extension root, never the reviewed
   // checkout. Import the host's own transport and project configuration.
   const host=path.join(sweetiebotRoot,"extension");
@@ -95,12 +95,13 @@ async function reviewInSweetiebot({vscode,sweetiebotRoot,directory,baseRef,repos
   const project=resolveChatgptReviewProjectUrl(vscode.workspace.getConfiguration("sweetiebot"));
   const adapter=createSessionAdapter({vscode,repository,project,createHandoff,openWorkflow,chatgptMergeUrl,approvePrompt});
   const verifier=verify&&!verifierSession?createSessionAdapter({vscode,repository,project,createHandoff,openWorkflow,chatgptMergeUrl,approvePrompt}):null;
+  const councilAdapter=council&&!councilSession?createSessionAdapter({vscode,repository,project,createHandoff,openWorkflow,chatgptMergeUrl,approvePrompt}):null;
   try{
     const checkEvidence=await runApprovedChecks({directory,baseRef,checks,approveCheck,signal});
     const reproductions=await reproduceRegressions({directory,baseRef,checks:reproduce,approve:approveReproduction,signal});
-    return await reviewCheckout({directory,baseRef,runSession:modelSession||adapter.runSession,runVerifier:verifierSession||verifier?.runSession,signal,checks:checkEvidence,relatedCheckouts,graphOptions,rustCodegraph,scipIndexes,approveCodegraph,codeReviewGraph,feedbackDirectory,reproductions,approveProbe,onProgress});
+    return await reviewCheckout({directory,baseRef,runSession:modelSession||adapter.runSession,runVerifier:verifierSession||verifier?.runSession,runCouncil:councilSession||councilAdapter?.runSession,primaryFamily,councilFamily,signal,checks:checkEvidence,relatedCheckouts,graphOptions,rustCodegraph,scipIndexes,approveCodegraph,codeReviewGraph,feedbackDirectory,reproductions,approveProbe,onProgress});
   }
-  finally{adapter.dispose();verifier?.dispose();}
+  finally{adapter.dispose();verifier?.dispose();councilAdapter?.dispose();}
 }
 
 async function publishInSweetiebot({sweetiebotRoot,directory,repository,number,review,confirm}){

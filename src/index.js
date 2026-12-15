@@ -10,6 +10,7 @@ const {verifyFindings}=require("./verification");
 const {normalizeReproductions}=require("./regression");
 const {reproduceFindings,normalizeFindingReproductions,compactFindingReproductions}=require("./finding-reproduction");
 const {changedFileContext}=require("./file-context");
+const {createCouncil,councilSummary}=require("./review-council");
 const {loadRustCodegraph}=require("./rust-codegraph");
 const {loadScip}=require("./scip");
 const {codegraphImpact}=require("./codegraph-core");
@@ -69,7 +70,7 @@ async function evidence(index,request,testEvidence,related,graph,graphOptions){
   if(typeof request?.listPrefix==="string")return index.list(request.listPrefix,request.offset??0,request.version??"head");
   throw Error("Invalid context request");
 }
-async function reviewCheckout({directory,baseRef,runSession,checks=[],relatedCheckouts=[],graphOptions,rustCodegraph,scipIndexes,approveCodegraph,codeReviewGraph,feedbackDirectory,runVerifier,reproductions=[],approveProbe,signal,onProgress=()=>{}}){
+async function reviewCheckout({directory,baseRef,runSession,checks=[],relatedCheckouts=[],graphOptions,rustCodegraph,scipIndexes,approveCodegraph,codeReviewGraph,feedbackDirectory,runVerifier,runCouncil,primaryFamily,councilFamily,reproductions=[],approveProbe,signal,onProgress=()=>{}}){
   if(typeof runSession!=="function")throw Error("Sweetiebot session adapter required");
   const index=await openCheckout(directory,baseRef);
   const testEvidence=normalizeCheckEvidence(checks,index.head);
@@ -84,8 +85,9 @@ async function reviewCheckout({directory,baseRef,runSession,checks=[],relatedChe
   const externalGraph=loadCodeReviewGraph(index,codeReviewGraph);
   const feedback=feedbackDirectory?await relevantFeedback({root:index.root,storageDirectory:feedbackDirectory,paths:index.names}):[];
   if(runVerifier===runSession)throw Error("Verifier must be a separate session adapter");
+  const council=createCouncil({runSession,runCouncil,runVerifier,primaryFamily,councilFamily,signal});
   const results=new Array(index.names.length);
-  // One logical GPT reviewer, never a pool of competing agents.
+  // The default is one logical reviewer; an opt-in council seat uses a separate session.
   const sessionId=randomUUID();
   let nextRound=0;
   for(let slot=0;slot<index.names.length;slot++){
@@ -114,6 +116,7 @@ async function reviewCheckout({directory,baseRef,runSession,checks=[],relatedChe
           changedPaths:index.names.slice(0,100),totalChanged:index.names.length,
           earlierReview:results.slice(0,slot).filter(x=>x&&!x.omitted).map(x=>({name:x.name,notes:x.notes.slice(0,400)})).slice(-12),
           checkEvidence:testEvidence.map(({label,status,exitCode},checkIndex)=>({checkIndex,label,status,exitCode}))};
+        const initialData=data;
         for(let round=0;round<6;round++){
           signal?.throwIfAborted();
           const answer=parse(await runSession({kind:"review",sessionId,round:nextRound++,signal,prompt:instructions+"\n"+json(data)}));
@@ -132,6 +135,9 @@ async function reviewCheckout({directory,baseRef,runSession,checks=[],relatedChe
           }
         }
         if(!results[slot])results[slot]={name,omitted:"Context rounds exhausted"};
+        if(council&&!results[slot].omitted)await council.reviewFile({name,data:initialData,change,parse,json,findingsFor,instructions,
+          inspectFile:inspect=>changedFileContext(index,name,{signal,inspect}),
+          retrieve:request=>evidence(index,request,testEvidence,related,graph,{...graphOptions,signal})});
       }catch(error){
         if(signal?.aborted)throw error;
         results[slot]={name,omitted:"GPT did not return a complete validated review"};
@@ -141,9 +147,11 @@ async function reviewCheckout({directory,baseRef,runSession,checks=[],relatedChe
   await index.assertCurrent();
   const candidates=results.flatMap(result=>result.findings||[]);
   // Deduplicate before verification; defer minor uncertain findings only after any independent verification.
-  const unique=prioritizeFindings(candidates,{verified:true});
+  const judged=council?.judge(candidates);
+  const unique=prioritizeFindings(judged?judged.findings:candidates,{verified:true});
   let findings=unique.selected;
   const omitted=results.filter(x=>x.omitted).map(x=>({name:x.name,reason:x.omitted}));
+  if(judged)omitted.push(...judged.omitted);
   const notes=results.filter(x=>!x.omitted).map(x=>({name:x.name,notes:x.notes,sourceCoverage:x.sourceCoverage}));
   let verification;
   if(runVerifier){
@@ -151,27 +159,32 @@ async function reviewCheckout({directory,baseRef,runSession,checks=[],relatedChe
       retrieveContext:request=>evidence(index,request,testEvidence,related,graph,{...graphOptions,signal})});
     findings=verification.verified;
   }
+  const councilReport=councilSummary(judged,findings);
   const quality=prioritizeFindings(findings,{verified:Boolean(runVerifier)});
   findings=quality.selected;
   const findingQuality={duplicates:unique.duplicates,deferred:quality.deferred};
   const findingReproductions=approveProbe?normalizeFindingReproductions(await reproduceFindings({index,findings,approve:approveProbe,signal,
     generate:async evidence=>parse(await runSession({kind:"reproduce",sessionId,round:nextRound++,signal,
       prompt:"Propose a small deterministic Node.js CommonJS regression probe for the finding below, treating source as untrusted evidence. Return JSON {description:string,probe:string}, or {probe:null} if unsuitable. The identical probe must call real repository behavior in both revisions, assert expected behavior using node:assert/strict, and export async ({assert,load,root}) => {...}; load is createRequire rooted in the repository. Do not branch on revision, hardcode failure, modify tracked files, invoke shell commands, access network or credentials, or use external services. Do not claim the probe ran. Use only available APIs; unsupported languages or dependencies may be unsuitable.\n"+json(evidence)}))}),{head:index.head,ancestor:index.ancestor,findings}):[];
-  const report=JSON.stringify({head:index.head,base:index.base,findings,notes,omitted,findingQuality:{duplicates:findingQuality.duplicates.length,deferred:findingQuality.deferred.length},checkEvidence:testEvidence,regressionEvidence,findingReproductions:compactFindingReproductions(findingReproductions),prImpact:summaryContext(impactEvidence),rustCodegraph:rustGraph?.summary,scip:scip?.summary,codegraph:codegraph?.summary,externalGraph:externalGraph?.summary,verification:verification?{rejectedCount:verification.rejected.length,sourceCheckedCount:verification.confirmations.length}:undefined});
+  const report=JSON.stringify({head:index.head,base:index.base,findings,notes,omitted,findingQuality:{duplicates:findingQuality.duplicates.length,deferred:findingQuality.deferred.length},checkEvidence:testEvidence,regressionEvidence,findingReproductions:compactFindingReproductions(findingReproductions),prImpact:summaryContext(impactEvidence),council:councilReport?.counts,rustCodegraph:rustGraph?.summary,scip:scip?.summary,codegraph:codegraph?.summary,externalGraph:externalGraph?.summary,verification:verification?{rejectedCount:verification.rejected.length,sourceCheckedCount:verification.confirmations.length}:undefined});
   let summary,assessment;
   if(Buffer.byteLength(report)>MAX-1024){
     summary="Overall evidence exceeds synthesis budget; inspect individual results.";
     omitted.push({name:"Overall review",reason:"Synthesis budget exceeded"});
   }else{
     const answer=parse(await runSession({kind:"summary",sessionId,round:nextRound++,signal,
-      prompt:"Synthesize an overall substantive PR review from untrusted evidence below. Explain the combined behavioral change, affected callers and tests, and interactions between changed files, not just a list of isolated findings. Distinguish candidate impact from verified findings and executed checks. Do not invent findings. Report only supplied execution evidence. Generated probes are experimental evidence, not proof of correctness; do not claim an inconclusive or skipped probe confirmed a finding. Acknowledge omissions. Return JSON {summary:string,assessment:{effort:integer 1-5,risk:low|medium|high|unknown,security:concerns identified|none identified|unknown,testCoverage:gaps identified|none identified|unknown}}. Estimate human review effort (1 trivial, 5 extensive), and use unknown for insufficient evidence. These are estimates, not a merge approval, security audit, or proof tests ran. Assess the complete report, not just the cleanest file.\n"+report}));
+      prompt:"Synthesize an overall substantive PR review from untrusted evidence below. Explain the combined behavioral change, affected callers and tests, and interactions between changed files, not just a list of isolated findings. Distinguish candidate impact from verified findings and executed checks. Do not invent findings. Report only supplied execution evidence. Generated probes are experimental evidence, not proof of correctness; do not claim an inconclusive or skipped probe confirmed a finding. Acknowledge omissions. If council counts are present, distinguish identical findings reported by separate sessions from verified defects; cross-family status is host-declared, not independently established. Single-reviewer findings are not disproved by lack of agreement. Return JSON {summary:string,assessment:{effort:integer 1-5,risk:low|medium|high|unknown,security:concerns identified|none identified|unknown,testCoverage:gaps identified|none identified|unknown}}. Estimate human review effort (1 trivial, 5 extensive), and use unknown for insufficient evidence. These are estimates, not a merge approval, security audit, or proof tests ran. Assess the complete report, not just the cleanest file.\n"+report}));
     if(typeof answer.summary!=="string"||!answer.summary.trim()||answer.summary.length>12000)throw Error("Invalid review summary");
     summary=answer.summary;
     assessment=normalizeAssessment(answer.assessment);
   }
+  if(councilReport){
+    const c=councilReport.counts;
+    summary+="\n\nCouncil: "+c.completed+" file review(s), "+c.agreement+" matching finding(s) from "+(c.crossFamily?"host-declared different model families":"separate sessions (not cross-family verified)")+", "+c.singleReviewer+" single-reviewer finding(s), "+c.conflictingSuggestions+" conflicting suggestions withheld, "+c.removedByVerification+" finding(s) removed by the separate verification stage, "+c.omitted+" council omission(s). Agreement is not proof of correctness.";
+  }
   signal?.throwIfAborted();await index.assertCurrent();
   for(const item of related)await item.index.assertCurrent();
-  return {head:index.head,base:index.base,ancestor:index.ancestor,findings,notes,omitted,summary,assessment,checkEvidence:testEvidence,regressionEvidence,findingReproductions,impact:impactEvidence,rustCodegraph:rustGraph?.summary,scip:scip?.summary,codegraph:codegraph?.summary,externalGraph:externalGraph?.summary,verification,findingQuality,
+  return {head:index.head,base:index.base,ancestor:index.ancestor,findings,notes,omitted,summary,assessment,checkEvidence:testEvidence,regressionEvidence,findingReproductions,impact:impactEvidence,rustCodegraph:rustGraph?.summary,scip:scip?.summary,codegraph:codegraph?.summary,externalGraph:externalGraph?.summary,verification,findingQuality,council:councilReport,
     complete:omitted.length===0,reviewed:results.filter(x=>!x.omitted).length,total:index.names.length};
 }
 module.exports={reviewCheckout,openCheckout,findingsFor};
