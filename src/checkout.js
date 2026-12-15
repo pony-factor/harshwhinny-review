@@ -74,7 +74,7 @@ async function openCheckout(directory, baseRef) {
   const [entries,baseEntries]=await Promise.all([inventory(head),inventory(ancestor)]);
   const names=records(await git(root,["diff","--name-only","-z","--no-renames",ancestor,head,"--"]));
   if(names.some(name=>!safePath(name)))throw Error("Unsafe changed path");
-  const manifest=[...entries.values()].map(({name,size,readable})=>({name,size,readable}));
+  const manifest=[...entries.values()].map(({name,sha,size,readable})=>({name,sha,size,readable}));
   async function read(name,version="head"){
     if(!["head","base"].includes(version))throw Error("Unsupported source version");
     const entry=(version==="head"?entries:baseEntries).get(name);
