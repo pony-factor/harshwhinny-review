@@ -2,6 +2,7 @@
 const {normalizeCheckEvidence}=require("./checks");
 const {normalizeReproductions}=require("./regression");
 const {normalizeFindingReproductions}=require("./finding-reproduction");
+const {assessmentMarkdown}=require("./assessment");
 const {findingPrefix}=require("./finding-quality");
 // Pass Kefania's verified codex-pony App request, never a CLI or user fallback.
 async function publishReview({request,repository,number,review}){
@@ -9,6 +10,10 @@ async function publishReview({request,repository,number,review}){
     !review?.complete||!Array.isArray(review.findings)||!Array.isArray(review.omitted)||review.omitted.length||
     review.reviewed!==review.total||!/^[a-f0-9]{40}$/i.test(review.head||"")||!/^[a-f0-9]{40}$/i.test(review.base||""))
     throw Error("Only complete revision-bound reviews may be published");
+  const assessment=assessmentMarkdown(review.assessment);
+  for(const finding of review.findings){
+    if(finding.startLine!==undefined&&(finding.side!=="RIGHT"||typeof finding.suggestion!=="string"||!finding.suggestion.trim()||!Number.isSafeInteger(finding.startLine)||!Number.isSafeInteger(finding.line)||finding.startLine<1||finding.startLine>=finding.line||finding.line-finding.startLine>=20))throw Error("Invalid suggestion range");
+  }
   const prefixes=review.findings.map(findingPrefix);
   const qualitySummary=review.findingQuality?"\n\nFinding triage: "+review.findingQuality.duplicates.length+" duplicate(s) removed; "+review.findingQuality.deferred.length+" low-confidence minor finding(s) retained locally. AI confidence is not a calibrated probability.":"";
   const checks=normalizeCheckEvidence(review.checkEvidence??[],review.head);
@@ -34,8 +39,9 @@ async function publishReview({request,repository,number,review}){
   await check();
   const fence=String.fromCharCode(96).repeat(3);
   return request(route+"/reviews",{method:"POST",body:{commit_id:review.head,event:"COMMENT",
-    body:review.summary+"\n\nReviewed "+review.reviewed+" of "+review.total+" changed files.\n\n### Recorded local checks\n\n"+testSummary+reproductionSummary+probeSummary+qualitySummary+"\n\n"+marker,
+    body:review.summary+assessment+"\n\nReviewed "+review.reviewed+" of "+review.total+" changed files.\n\n### Recorded local checks\n\n"+testSummary+reproductionSummary+probeSummary+qualitySummary+"\n\n"+marker,
     comments:review.findings.map((x,index)=>({path:x.path,side:x.side,line:x.line,
+      ...(x.startLine===undefined?{}:{start_line:x.startLine,start_side:"RIGHT"}),
       body:prefixes[index]+x.body+(x.suggestion?"\n\n"+fence+"suggestion\n"+x.suggestion+"\n"+fence:"")}))}});
 }
 module.exports={publishReview};
