@@ -167,3 +167,13 @@ test("added and deleted files identify absent versions without pretending source
   }});
   assert.equal(review.complete,true);assert.deepEqual(seen.sort(),["added","deleted"]);
 });
+
+test("manual review reports logical usage and cannot publish after aggregate turn exhaustion",async t=>{
+  const {root,base}=await fixture(t);
+  const runSession=async input=>input.kind==="summary"?{summary:"Done"}:{findings:[],notes:"Checked"};
+  const review=await reviewCheckout({directory:root,baseRef:base,runSession});
+  assert.equal(review.complete,true);
+  assert.equal(review.reviewUsage.attempted,2);
+  assert.equal(review.reviewUsage.byKind.summary.returned,1);
+  await assert.rejects(reviewCheckout({directory:root,baseRef:base,runSession,reviewBudget:{maxTurns:1}}),/turn budget exhausted/);
+});
