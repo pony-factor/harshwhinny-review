@@ -225,3 +225,20 @@ test("manual review reports logical usage and cannot publish after aggregate tur
   assert.equal(review.reviewUsage.byKind.summary.returned,1);
   await assert.rejects(reviewCheckout({directory:root,baseRef:base,runSession,reviewBudget:{maxTurns:1}}),/turn budget exhausted/);
 });
+
+test("manual review receives bounded Semgrep candidates without automatically publishing them",async t=>{
+  const {root,base}=await fixture(t);
+  const checkout=await openCheckout(root,base);
+  const semgrepReports={head:{revision:checkout.head,report:{errors:[],paths:{scanned:["validator.js"]},results:[
+    {check_id:"test.rule",path:"validator.js",start:{line:1,col:1},end:{line:1,col:5},extra:{severity:"ERROR",message:"untrusted scanner message"}}]}}};
+  const result=await reviewCheckout({directory:root,baseRef:base,semgrepReports,runSession:async input=>{
+    if(input.kind==="summary")return {summary:"Candidate evaluated"};
+    assert.match(input.prompt,/"rule":"test.rule"/);
+    assert.match(input.prompt,/"intersectsChangedLines":true/);
+    assert.doesNotMatch(input.prompt,/untrusted scanner message/);
+    return {findings:[],notes:"Candidate not established"};
+  }});
+  assert.equal(result.complete,true);
+  assert.deepEqual(result.findings,[]);
+  assert.equal(result.staticAnalysis.head.coverage.acceptedCandidates,1);
+});
