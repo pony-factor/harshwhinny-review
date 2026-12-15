@@ -90,4 +90,4 @@ async function runIsolatedCheck({root,head,check,signal,image,probe,execute=exec
     await fs.rm(dir,{recursive:true,force:true});
   }
 }
-module.exports={runIsolatedCheck,containerArgs,images};
+module.exports={runIsolatedCheck,containerArgs,images,localEndpoint,cliEnvironment};
