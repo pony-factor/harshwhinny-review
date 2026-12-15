@@ -116,13 +116,14 @@ test("review receives complete old and new changed files including unchanged dis
   const review=await reviewCheckout({directory:root,baseRef:ancestor,runSession:async input=>{
     if(input.kind==="summary")return {summary:"Reviewed"};
     const data=JSON.parse(input.prompt.slice(input.prompt.indexOf("\n")+1));
-    assert.doesNotMatch(data.patch,/distantInvariant/);
+    // Git may include a distant declaration in a hunk heading, not its body.
+    assert.doesNotMatch(data.patch.split("\n").filter(line=>!line.startsWith("@@")).join("\n"),/distantInvariant/);
     assert.equal(data.fileContext.mode,"full");
     assert.equal(data.fileContext.snapshots[0].text,context+"old();\n");
     assert.equal(data.fileContext.snapshots[1].text,context+"newCall();\n");
     return {findings:[],notes:"Compared complete source"};
   }});
-  assert.equal(review.complete,true);
+  assert.equal(review.complete,true,JSON.stringify(review.omitted));
   assert.equal(review.notes[0].sourceCoverage.mode,"full");
 });
 test("large changed file is inspected in bounded lossless chunks before review",async t=>{
