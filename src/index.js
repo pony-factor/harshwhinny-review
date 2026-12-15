@@ -10,6 +10,7 @@ const {verifyFindings}=require("./verification");
 const {normalizeReproductions}=require("./regression");
 const {reproduceFindings,normalizeFindingReproductions,compactFindingReproductions}=require("./finding-reproduction");
 const {changedFileContext}=require("./file-context");
+const {requireCleanGitleaks}=require("./gitleaks");
 const {loadSemgrep}=require("./semgrep");
 const {remoteChecks}=require("./remote-checks");
 const {withReviewBudget}=require("./review-budget");
@@ -79,9 +80,10 @@ async function evidence(index,request,testEvidence,related,graph,graphOptions){
 async function reviewCheckout(options){
   return withReviewBudget(options,reviewCheckoutInternal);
 }
-async function reviewCheckoutInternal({directory,baseRef,runSession,checks=[],relatedCheckouts=[],graphOptions,rustCodegraph,scipIndexes,approveCodegraph,codeReviewGraph,feedbackDirectory,semgrepReports,githubChecks,githubPullRequest,githubHistory,runVerifier,runCouncil,primaryFamily,councilFamily,reproductions=[],approveProbe,signal,onProgress=()=>{}}){
+async function reviewCheckoutInternal({directory,baseRef,runSession,checks=[],relatedCheckouts=[],graphOptions,rustCodegraph,scipIndexes,approveCodegraph,codeReviewGraph,feedbackDirectory,gitleaksReports,semgrepReports,githubChecks,githubPullRequest,githubHistory,runVerifier,runCouncil,primaryFamily,councilFamily,reproductions=[],approveProbe,signal,onProgress=()=>{}}){
   if(typeof runSession!=="function")throw Error("Sweetiebot session adapter required");
   const index=await openCheckout(directory,baseRef);
+  const secretScan=requireCleanGitleaks(index,gitleaksReports,{relatedCheckouts,signal});
   const prContext=githubPullRequest?await linkedContext({...githubPullRequest,index,signal}):undefined;
   const testEvidence=normalizeCheckEvidence(checks,index.head);
   const semgrep=loadSemgrep(index,semgrepReports,signal);
@@ -203,7 +205,7 @@ async function reviewCheckoutInternal({directory,baseRef,runSession,checks=[],re
   }
   signal?.throwIfAborted();await index.assertCurrent();
   for(const item of related)await item.index.assertCurrent();
-  return {head:index.head,base:index.base,ancestor:index.ancestor,findings,notes,omitted,summary,assessment,checkEvidence:testEvidence,regressionEvidence,findingReproductions,impact:impactEvidence,staticAnalysis:semgrep?.summary,remoteCI,pullRequestContext:prContext,githubFeedback:history?.summary,rustCodegraph:rustGraph?.summary,scip:scip?.summary,codegraph:codegraph?.summary,externalGraph:externalGraph?.summary,verification,findingQuality,council:councilReport,
+  return {head:index.head,base:index.base,ancestor:index.ancestor,findings,notes,omitted,summary,assessment,checkEvidence:testEvidence,regressionEvidence,findingReproductions,impact:impactEvidence,secretScan,staticAnalysis:semgrep?.summary,remoteCI,pullRequestContext:prContext,githubFeedback:history?.summary,rustCodegraph:rustGraph?.summary,scip:scip?.summary,codegraph:codegraph?.summary,externalGraph:externalGraph?.summary,verification,findingQuality,council:councilReport,
     complete:omitted.length===0,reviewed:results.filter(x=>!x.omitted).length,total:index.names.length};
 }
 module.exports={reviewCheckout,openCheckout,findingsFor};
