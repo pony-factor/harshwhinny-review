@@ -21,3 +21,16 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm install --no-audit --no-fund
       - run: npm test
+
+  isolated-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: docker pull node:22-bookworm
+      - run: node --test test/regression.test.js
+        env:
+          HARSHWHINNY_DOCKER_SMOKE: '1'
