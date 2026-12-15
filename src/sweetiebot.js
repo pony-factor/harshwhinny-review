@@ -85,7 +85,7 @@ function createSessionAdapter({vscode,repository,project,createHandoff,openWorkf
 }
 
 async function reviewInSweetiebot({vscode,sweetiebotRoot,directory,baseRef,repository,approvePrompt,signal,
-  checks=[],approveCheck,relatedCheckouts=[],graphOptions,approveCodegraph,codeReviewGraph,feedbackDirectory,modelSession,verify=false,verifierSession,reproduce=[],approveReproduction,approveProbe,onProgress}){
+  checks=[],approveCheck,relatedCheckouts=[],graphOptions,scipIndexes,approveCodegraph,codeReviewGraph,feedbackDirectory,modelSession,verify=false,verifierSession,reproduce=[],approveReproduction,approveProbe,onProgress}){
   // sweetiebotRoot is the trusted installed extension root, never the reviewed
   // checkout. Import the host's own transport and project configuration.
   const host=path.join(sweetiebotRoot,"extension");
@@ -98,7 +98,7 @@ async function reviewInSweetiebot({vscode,sweetiebotRoot,directory,baseRef,repos
   try{
     const checkEvidence=await runApprovedChecks({directory,baseRef,checks,approveCheck,signal});
     const reproductions=await reproduceRegressions({directory,baseRef,checks:reproduce,approve:approveReproduction,signal});
-    return await reviewCheckout({directory,baseRef,runSession:modelSession||adapter.runSession,runVerifier:verifierSession||verifier?.runSession,signal,checks:checkEvidence,relatedCheckouts,graphOptions,approveCodegraph,codeReviewGraph,feedbackDirectory,reproductions,approveProbe,onProgress});
+    return await reviewCheckout({directory,baseRef,runSession:modelSession||adapter.runSession,runVerifier:verifierSession||verifier?.runSession,signal,checks:checkEvidence,relatedCheckouts,graphOptions,scipIndexes,approveCodegraph,codeReviewGraph,feedbackDirectory,reproductions,approveProbe,onProgress});
   }
   finally{adapter.dispose();verifier?.dispose();}
 }
