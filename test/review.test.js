@@ -167,3 +167,18 @@ test("added and deleted files identify absent versions without pretending source
   }});
   assert.equal(review.complete,true);assert.deepEqual(seen.sort(),["added","deleted"]);
 });
+
+test("OSV report evidence reaches the reviewer but does not automatically create a finding",async t=>{
+  const {root,base}=await fixture(t);
+  const checkout=await openCheckout(root,base);
+  const osvReports={head:{revision:checkout.head,complete:true,report:{results:[{source:{type:"lockfile",path:"validator.js"},packages:[{package:{name:"example",ecosystem:"npm",version:"1.0"},vulnerabilities:[{id:"OSV-TEST",details:"private raw details"}]}]}]}}};
+  const result=await reviewCheckout({directory:root,baseRef:base,osvReports,runSession:async input=>{
+    if(input.kind==="summary")return {summary:"Candidate evaluated"};
+    assert.match(input.prompt,/OSV-TEST/);
+    assert.doesNotMatch(input.prompt,/private raw details/);
+    return {findings:[],notes:"Reviewed dependency evidence"};
+  }});
+  assert.equal(result.complete,true);
+  assert.equal(result.findings.length,0);
+  assert.equal(result.dependencyVulnerabilities.head.status,"available");
+});
