@@ -1,15 +1,11 @@
 "use strict";
-const {execFile}=require("node:child_process");
-const {promisify}=require("node:util");
-const path=require("node:path");
+const {runIsolatedCheck}=require("./sandbox");
 const {openCheckout}=require("./checkout");
-const exec=promisify(execFile);
 const MAX_OUTPUT=12000;
 const MAX_CHECKS=4;
 const presets={
-  test:{label:"npm test",command:()=>process.platform==="win32"?"npm.cmd":"npm",args:()=>["test"]},
-  playwright:{label:"Playwright tests (installed locally)",command:()=>process.execPath,
-    args:root=>[path.join(root,"node_modules","@playwright","test","cli.js"),"test"]}
+  test:{label:"npm test (isolated)"},
+  playwright:{label:"Playwright tests (isolated)"}
 };
 
 function tail(value){
@@ -27,9 +23,8 @@ function normalizeCheckEvidence(items,head){
 }
 
 // Never execute commands requested by GPT. Only fixed, explicitly selected
-// local checks may run. Repository tests are executable code, NOT sandboxed;
-// approval must explain that they run with the user's local permissions.
-async function runApprovedChecks({directory,baseRef,checks=[],approveCheck,signal,execute=exec}){
+// checks run in an isolated container; never silently execute on the host.
+async function runApprovedChecks({directory,baseRef,checks=[],approveCheck,signal,execute=runIsolatedCheck}){
   if(!Array.isArray(checks)||checks.length>MAX_CHECKS||
     new Set(checks).size!==checks.length||checks.some(name=>!Object.hasOwn(presets,name)))
     throw Error("Select only supported local checks");
@@ -43,15 +38,13 @@ async function runApprovedChecks({directory,baseRef,checks=[],approveCheck,signa
     const preset=presets[name],label=preset.label;
     const item={head:index.head,label,exitCode:null,output:""};
     if(await approveCheck({name,label,root:index.root,head:index.head,
-      warning:"Runs repository code locally with your user permissions; this is not a sandbox. No Codex is invoked."})!==true){
+      warning:"Runs tracked repository code in an offline disposable local Docker container. No Codex is invoked."})!==true){
       results.push({...item,status:"skipped"});continue;
     }
     signal?.throwIfAborted();
     await index.assertCurrent();
     try{
-      const result=await execute(preset.command(),preset.args(index.root),{
-        cwd:index.root,timeout:5*60*1000,maxBuffer:2*1024*1024,signal,
-        env:{...process.env,CI:"1",npm_config_offline:"true"},shell:false});
+      const result=await execute({root:index.root,head:index.head,check:name,signal});
       results.push({...item,status:"passed",exitCode:0,output:tail([result.stdout,result.stderr].filter(Boolean).join("\n"))});
     }catch(error){
       signal?.throwIfAborted();
