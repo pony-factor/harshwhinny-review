@@ -78,7 +78,8 @@ async function openCheckout(directory, baseRef) {
   async function read(name,version="head"){
     if(!["head","base"].includes(version))throw Error("Unsupported source version");
     const entry=(version==="head"?entries:baseEntries).get(name);
-    if(!entry?.readable)return {name,omitted:"Unavailable, sensitive, non-regular, or oversized file"};
+    if(!entry)return {name,version,absent:true,omitted:"File does not exist in this revision"};
+    if(!entry.readable)return {name,version,omitted:"Sensitive, non-regular, or oversized file"};
     const key=version+":"+name;
     if(!cache.has(key)){
       const bytes=await git(root,["cat-file","blob",entry.sha],MAX_FILE+1024);
@@ -115,8 +116,8 @@ async function openCheckout(directory, baseRef) {
   }
   async function patch(name){
     if(!names.includes(name)||sensitive(name))return {name,omitted:"Protected or unchanged path"};
-    const entry=entries.get(name);
-    if(entry&&!entry.readable)return {name,omitted:"Non-regular or oversized file"};
+    const entry=entries.get(name),old=baseEntries.get(name);
+    if((entry&&!entry.readable)||(old&&!old.readable))return {name,omitted:"Non-regular or oversized file"};
     let bytes;
     try{bytes=await git(root,["diff","--no-ext-diff","--no-textconv","--no-renames","--unified=3",ancestor,head,"--",name],MAX_PATCH+1);}
     catch(error){if(error.code==="ERR_CHILD_PROCESS_STDIO_MAXBUFFER")return {name,omitted:"Oversized patch"};throw error;}

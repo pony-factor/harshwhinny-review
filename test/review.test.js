@@ -104,3 +104,65 @@ test("GPT may inspect recorded test logs but cannot issue shell requests",async 
     input.kind==="summary"?{summary:"Incomplete"}:{requests:[{command:"npm test"}]}});
   assert.equal(blocked.complete,false);
 });
+
+test("review receives complete old and new changed files including unchanged distant code",async t=>{
+  const {root,base}=await fixture(t);
+  const git=(...args)=>execFileSync("git",args,{cwd:root,stdio:["ignore","pipe","pipe"]}).toString().trim();
+  const context="const distantInvariant = true;\n"+Array.from({length:25},(_,i)=>"// unrelated line "+i).join("\n")+"\n";
+  await fs.writeFile(path.join(root,"validator.js"),context+"old();\n");
+  git("add",".");git("commit","-m","context");const ancestor=git("rev-parse","HEAD");
+  await fs.writeFile(path.join(root,"validator.js"),context+"newCall();\n");
+  git("add",".");git("commit","-m","modify");
+  const review=await reviewCheckout({directory:root,baseRef:ancestor,runSession:async input=>{
+    if(input.kind==="summary")return {summary:"Reviewed"};
+    const data=JSON.parse(input.prompt.slice(input.prompt.indexOf("\n")+1));
+    assert.doesNotMatch(data.patch,/distantInvariant/);
+    assert.equal(data.fileContext.mode,"full");
+    assert.equal(data.fileContext.snapshots[0].text,context+"old();\n");
+    assert.equal(data.fileContext.snapshots[1].text,context+"newCall();\n");
+    return {findings:[],notes:"Compared complete source"};
+  }});
+  assert.equal(review.complete,true);
+  assert.equal(review.notes[0].sourceCoverage.mode,"full");
+});
+test("large changed file is inspected in bounded lossless chunks before review",async t=>{
+  const {root}=await fixture(t);
+  const git=(...args)=>execFileSync("git",args,{cwd:root,stdio:["ignore","pipe","pipe"]}).toString().trim();
+  const content=Array.from({length:1000},(_,i)=>"// "+i+" "+("long source context ".repeat(3))).join("\n")+"\n";
+  await fs.writeFile(path.join(root,"validator.js"),content+"old();\n");git("add",".");git("commit","-m","large");
+  const base=git("rev-parse","HEAD");
+  await fs.writeFile(path.join(root,"validator.js"),content+"newCall();\n");git("add",".");git("commit","-m","change");
+  const chunks={base:[],head:[]};
+  const review=await reviewCheckout({directory:root,baseRef:base,runSession:async input=>{
+    if(input.kind==="summary")return {summary:"Reviewed"};
+    const data=JSON.parse(input.prompt.slice(input.prompt.indexOf("\n")+1));
+    if(input.kind==="understand"){
+      chunks[data.version].push(data.text);
+      return {understanding:"Source context inspected"};
+    }
+    assert.equal(chunks.base.join(""),content+"old();\n");
+    assert.equal(chunks.head.join(""),content+"newCall();\n");
+    assert.equal(data.fileContext.mode,"chunked");
+    assert.equal(data.fileContext.inspectedChunks,data.fileContext.totalChunks);
+    return {findings:[],notes:"Compared full source"};
+  }});
+  assert.equal(review.complete,true);
+  assert.equal(review.notes[0].sourceCoverage.mode,"chunked");
+});
+test("added and deleted files identify absent versions without pretending source is missing",async t=>{
+  const {root}=await fixture(t);
+  const git=(...args)=>execFileSync("git",args,{cwd:root,stdio:["ignore","pipe","pipe"]}).toString().trim();
+  const base=git("rev-parse","HEAD");
+  await fs.rm(path.join(root,"caller.js"));
+  await fs.writeFile(path.join(root,"new.js"),"newCall();\n");
+  git("add","-A");git("commit","-m","add and delete");
+  const seen=[];
+  const review=await reviewCheckout({directory:root,baseRef:base,runSession:async input=>{
+    if(input.kind==="summary")return {summary:"Reviewed"};
+    const data=JSON.parse(input.prompt.slice(input.prompt.indexOf("\n")+1));
+    seen.push(data.fileContext.changeKind);
+    assert.equal(data.fileContext.snapshots.filter(x=>x.absent).length,1);
+    return {findings:[],notes:"Compared"};
+  }});
+  assert.equal(review.complete,true);assert.deepEqual(seen.sort(),["added","deleted"]);
+});

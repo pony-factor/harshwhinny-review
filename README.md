@@ -1,6 +1,6 @@
 # Harshwhinny Review
 
-Ephemeral checkout-scoped code review for Sweetiebot GPT review windows and the codex-pony GitHub App. No persistent index, embeddings, remote clone, or independent model service.
+Checkout-scoped code review for Sweetiebot GPT review windows and the codex-pony GitHub App. Ephemeral by default, with optional persistent graph and model transports.
 
 ## Engine
 
@@ -31,3 +31,7 @@ Set verify: true on reviewInSweetiebot for a separate independent GPT finding-ve
 ## Optional regression reproduction
 
 Choose reproduce: ["test", "playwright"] (or either) and approveReproduction when invoking reviewInSweetiebot. The same fixed check is run in separate isolated containers against the PR common ancestor and current HEAD. A pass-to-fail transition is recorded as a reproduced regression; both failures, a resolved failure, and unavailable evidence are distinguished. GPT receives bounded actual logs and the published review records deterministic outcomes. This runs existing repository tests, not model-generated arbitrary commands or invented test cases. No check or review starts on a subsequent push unless the user invokes it.
+
+## Changed-file understanding
+
+Before judging a diff, GPT receives the complete common-ancestor and HEAD versions of each changed text file. Small files are included directly, while larger readable files are supplied in sequential, lossless bounded chunks for a compact understanding pass before the finding review. The review distinguishes additions and deletions from unavailable evidence, checks the whole file's responsibilities and invariants, and can request exact source ranges and callers. Per-file coverage records the inspection mode. Missing or over-budget source is explicitly incomplete; the existing protected-path, file-size, and patch-size limits still apply. Chunk summaries are not a proof of model comprehension. The final review considers interactions between changed files. No review is triggered automatically.
