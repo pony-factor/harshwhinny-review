@@ -75,3 +75,8 @@ test("ephemeral index needs no storage and accepts a previous in-memory graph",a
   const next=await buildGraph({...index,read:async()=>{throw Error("unchanged blob must not be read");}},{previousGraph:first});
   assert.equal(next.coverage.reused,1);
 });
+
+test("Tree-sitter accepts source larger than the binding default buffer",()=>{
+  const source="// filler\n".repeat(10000)+"function distantSymbol() { return true; }\n";
+  assert.ok(parseSource("long.js",source).symbols.some(x=>x.name==="distantSymbol"));
+});

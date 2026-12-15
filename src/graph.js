@@ -4,7 +4,8 @@ const path=require("node:path");
 const {createHash,randomUUID}=require("node:crypto");
 const {imports}=require("./discovery");
 const MAX_FILES=10000,MAX_CACHE_BYTES=64*1024*1024,MAX_RECORDS=500;
-const SCHEMA=2;
+const SCHEMA=3;
+const {semanticChunks,hybridSearch}=require("./retrieval");
 function language(name){
   if(/\.[cm]?jsx?$/i.test(name))return "javascript";
   if(/\.[cm]?ts$/i.test(name))return "typescript";
@@ -20,7 +21,10 @@ function parserFor(lang){
 function parseSource(name,source){
   const lang=language(name);
   if(!lang)return undefined;
-  return extractSource(parserFor(lang).parse(source),source);
+  return extractSource(parseTree(parserFor(lang),source),source);
+}
+function parseTree(parser,source,oldTree){
+  return parser.parse(source,oldTree,{bufferSize:Math.max(32768,source.length*2+1024)});
 }
 function extractSource(tree,source){
   const symbols=[],calls=[],references=[];
@@ -78,9 +82,9 @@ function createSyntaxIndexer(){
     if(prior?.lang===lang){
       try{
         if(prior.source!==source)prior.tree.edit(editBetween(prior.source,source));
-        tree=parser.parse(source,prior.tree);incremental=true;
-      }catch{tree=parser.parse(source);}
-    }else tree=parser.parse(source);
+        tree=parseTree(parser,source,prior.tree);incremental=true;
+      }catch{tree=parseTree(parser,source);}
+    }else tree=parseTree(parser,source);
     const data=extractSource(tree,source);
     const size=Buffer.byteLength(source);
     while(entries.size&&(entries.size>=64||bytes+size>4*1024*1024))remove(entries.keys().next().value);
@@ -104,13 +108,7 @@ async function saveAtomic(filename,value){
   try{await fs.writeFile(temp,encoded,{mode:0o600,flag:"wx"});await fs.rename(temp,filename);}
   finally{await fs.rm(temp,{force:true});}
 }
-function cosine(a,b){
-  if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length||!a.length)return 0;
-  let dot=0,x=0,y=0;
-  for(let i=0;i<a.length;i++){dot+=a[i]*b[i];x+=a[i]**2;y+=b[i]**2;}
-  return x&&y?dot/Math.sqrt(x*y):0;
-}
-function validVector(value){return Array.isArray(value)&&value.length>0&&value.length<=4096&&value.every(Number.isFinite);}
+
 function stem(name){return path.posix.basename(name).replace(/\.[^.]+$/,"");}
 function edgesFor(files){
   const defs=new Map(),byStem=new Map(),byPath=new Set(files.map(x=>x.path));
@@ -159,7 +157,7 @@ async function buildGraph(index,{storageDirectory,embed,embeddingModel,parse=par
   const cached=new Map((prior?.files||[]).filter(valid).map(f=>[f.path,f]));
   const byBlob=new Map([...cached.values()].map(f=>[language(f.path)+":"+f.sha,f]));
   const files=[],omitted=[];
-  let reused=0,parsed=0,embedded=0,incremental=0,reusedByBlob=0;
+  let reused=0,parsed=0,embedded=0,incremental=0,reusedByBlob=0,embeddingUnavailable=false;
   const supported=index.manifest.filter(x=>language(x.name));
   const candidates=supported.filter(x=>x.readable);
   const current=new Map(candidates.map(x=>[x.name,x.sha]));
@@ -184,19 +182,27 @@ async function buildGraph(index,{storageDirectory,embed,embeddingModel,parse=par
       record={path:item.name,sha:item.sha,...result.data};parsed++;
       byBlob.set(language(item.name)+":"+item.sha,record);
     }
-    if(embed&&(!validVector(record.vector)||record.embeddingModel!==embeddingModel)){
-      const source=await index.read(item.name);
-      const vector=await embed(source.text.slice(0,8000),{signal});
-      if(!validVector(vector))throw Error("Invalid embedding vector");
-      record.vector=vector;record.embeddingModel=embeddingModel;embedded++;
+    if(!embed||record.embeddingModel!==embeddingModel){
+      delete record.semanticChunks;delete record.embeddingModel;delete record.semanticCoverage;
     }
-    if(!embed){delete record.vector;delete record.embeddingModel;}
+    if(embed&&!embeddingUnavailable&&!Array.isArray(record.semanticChunks)){
+      const source=await index.read(item.name);
+      try{
+        const indexed=await semanticChunks(source.text,embed,{signal});
+        record.semanticChunks=indexed.chunks;record.semanticCoverage=indexed.coverage;record.embeddingModel=embeddingModel;embedded++;
+      }catch(error){
+        signal?.throwIfAborted();
+        // A denied or unavailable provider must never trigger another provider.
+        embeddingUnavailable=true;
+      }
+    }
+    if(embed&&record.embeddingModel===embeddingModel)byBlob.set(language(item.name)+":"+item.sha,record);
     files.push(record);
   }
   signal?.throwIfAborted();await index.assertCurrent();
   const edges=edgesFor(files);
   const data={schema:SCHEMA,root:index.root,head:index.head,files,edges,omitted,
-    coverage:{candidates:candidates.length,indexed:files.length,reused,parsed,embedded,incremental,reusedByBlob,added,changed,removed,truncated:candidates.length>MAX_FILES||omitted.length>0||files.some(x=>x.truncated||x.parseErrors)}};
+    coverage:{candidates:candidates.length,indexed:files.length,reused,parsed,embedded,incremental,reusedByBlob,added,changed,removed,embeddingUnavailable,semanticFiles:files.filter(x=>x.semanticChunks?.length).length,semanticSampledFiles:files.filter(x=>x.semanticCoverage?.sampled).length,truncated:candidates.length>MAX_FILES||omitted.length>0||files.some(x=>x.truncated||x.parseErrors)}};
   signal?.throwIfAborted();await index.assertCurrent();
   if(filename)await saveAtomic(filename,data);
   return data;
@@ -205,19 +211,8 @@ function lookup(graph,name){
   if(typeof name!=="string"||!name||name.length>120)throw Error("Invalid symbol");
   return graph.files.flatMap(file=>file.symbols.filter(s=>s.name===name).map(s=>({path:file.path,...s}))).slice(0,100);
 }
-async function searchGraph(graph,query,{embed,signal}={}){
-  if(typeof query!=="string"||!query.trim()||query.length>1000)throw Error("Invalid graph query");
-  const exact=lookup(graph,query.length<=120?query:query.slice(0,120));
-  const tokens=query.toLowerCase().match(/[\w$]+/g)||[];
-  const vector=embed?await embed(query,{signal}):null;
-  if(vector&&!validVector(vector))throw Error("Invalid query embedding");
-  const ranked=graph.files.map(file=>{
-    const hay=[file.path,...file.symbols.map(x=>x.name),...file.imports].join(" ").toLowerCase();
-    const lexical=tokens.filter(x=>hay.includes(x)).length/Math.max(tokens.length,1);
-    const semantic=vector?Math.max(0,cosine(vector,file.vector)):0;
-    return {path:file.path,score:lexical+semantic,semantic};
-  }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,20);
-  return {exact,ranked,semanticEnabled:!!vector,coverage:graph.coverage};
+async function searchGraph(graph,query,options={}){
+  return hybridSearch(graph,query,options);
 }
 function impact(graph,changed,{depth=2,limit=60}={}){
   const visited=new Set(changed),queue=changed.map(path=>({path,depth:0})),affected=[];
