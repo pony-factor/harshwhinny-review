@@ -56,3 +56,16 @@ test("parent cancellation propagates and invalid budgets fail before dispatch",a
   const same=async()=>{};
   await assert.rejects(withReviewBudget({runSession:same,runVerifier:same},async()=>{}),/separate session/);
 });
+
+test("aggregate budget includes the independent council and rejects reused adapters",async()=>{
+  const primary=async()=>({});
+  const council=async()=>({});
+  await assert.rejects(withReviewBudget({runSession:primary,runCouncil:primary},async()=>{}),/separate review session/);
+  const result=await withReviewBudget({runSession:primary,runCouncil:council,reviewBudget:{maxTurns:2}},async o=>{
+    await o.runSession(input());await o.runCouncil(input());return {complete:true};
+  });
+  assert.equal(result.reviewUsage.attempted,2);
+  await assert.rejects(withReviewBudget({runSession:primary,runCouncil:council,reviewBudget:{maxTurns:1}},async o=>{
+    await o.runSession(input());await o.runCouncil(input());
+  }),/turn budget exhausted/);
+});

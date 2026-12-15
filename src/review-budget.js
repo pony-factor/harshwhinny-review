@@ -16,10 +16,11 @@ class ReviewBudgetError extends Error{
 // internal provider retries and billing are deliberately not inferred.
 async function withReviewBudget(options,execute){
   const limits=normalizeBudget(options.reviewBudget);
-  const {signal:parent,runSession,runVerifier}=options;
+  const {signal:parent,runSession,runVerifier,runCouncil}=options;
   if(typeof runSession!=="function")throw Error("Sweetiebot session adapter required");
   if(runVerifier===runSession)throw Error("Verifier must be a separate session adapter");
   if(runVerifier!==undefined&&runVerifier!==null&&typeof runVerifier!=="function")throw Error("Invalid verifier adapter");
+  if(runCouncil!==undefined&&(typeof runCouncil!=="function"||runCouncil===runSession||runCouncil===runVerifier))throw Error("Council requires a separate review session adapter");
   parent?.throwIfAborted();
   const controller=new AbortController(),signal=controller.signal,start=performance.now();
   const cancel=()=>controller.abort(parent.reason);
@@ -54,7 +55,7 @@ async function withReviewBudget(options,execute){
     };
   }
   try{
-    const result=await execute({...options,signal,runSession:wrap(runSession),runVerifier:wrap(runVerifier)});
+    const result=await execute({...options,signal,runSession:wrap(runSession),runVerifier:wrap(runVerifier),runCouncil:wrap(runCouncil)});
     check();
     return {...result,reviewUsage:{...stats,elapsedMs:Math.round(performance.now()-start),
       limits,providerTokens:null,billedCost:null,
