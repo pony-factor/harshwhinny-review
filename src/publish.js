@@ -1,6 +1,7 @@
 "use strict";
 const {normalizeCheckEvidence}=require("./checks");
 const {normalizeReproductions}=require("./regression");
+const {normalizeFindingReproductions}=require("./finding-reproduction");
 // Pass Kefania's verified codex-pony App request, never a CLI or user fallback.
 async function publishReview({request,repository,number,review}){
   if(typeof request!=="function"||!/^[\w.-]+\/[\w.-]+$/.test(repository)||!Number.isSafeInteger(number)||number<1||
@@ -11,6 +12,8 @@ async function publishReview({request,repository,number,review}){
   const testSummary=checks.length?checks.map(item=>"- "+item.label+": "+item.status+(item.exitCode===null?"":" (exit "+item.exitCode+")")).join("\n"):"No local checks supplied.";
   const reproductions=normalizeReproductions(review.regressionEvidence??[],review.head,review.ancestor);
   const reproductionSummary=reproductions.length?"\n\n### Regression reproduction\n\n"+reproductions.map(x=>"- "+x.check+": "+x.before.status+" → "+x.after.status+" ("+x.classification+")").join("\n"):"";
+  const probes=normalizeFindingReproductions(review.findingReproductions??[],{head:review.head,ancestor:review.ancestor,findings:review.findings});
+  const probeSummary=probes.length?"\n\n### Targeted regression probes (experimental)\n\n"+probes.map(x=>"- "+JSON.stringify(x.path)+":"+x.line+" ("+x.side+"): "+x.classification+(x.probeHash?"; probe "+x.probeHash.slice(0,12):"")).join("\n"):"";
   const route="repos/"+repository+"/pulls/"+number;
   async function check(){
     const pr=await request(route);
@@ -28,7 +31,7 @@ async function publishReview({request,repository,number,review}){
   await check();
   const fence=String.fromCharCode(96).repeat(3);
   return request(route+"/reviews",{method:"POST",body:{commit_id:review.head,event:"COMMENT",
-    body:review.summary+"\n\nReviewed "+review.reviewed+" of "+review.total+" changed files.\n\n### Recorded local checks\n\n"+testSummary+reproductionSummary+"\n\n"+marker,
+    body:review.summary+"\n\nReviewed "+review.reviewed+" of "+review.total+" changed files.\n\n### Recorded local checks\n\n"+testSummary+reproductionSummary+probeSummary+"\n\n"+marker,
     comments:review.findings.map(x=>({path:x.path,side:x.side,line:x.line,
       body:x.body+(x.suggestion?"\n\n"+fence+"suggestion\n"+x.suggestion+"\n"+fence:"")}))}});
 }
