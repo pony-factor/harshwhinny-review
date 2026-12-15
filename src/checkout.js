@@ -75,6 +75,7 @@ async function openCheckout(directory, baseRef) {
   const names=records(await git(root,["diff","--name-only","-z","--no-renames",ancestor,head,"--"]));
   if(names.some(name=>!safePath(name)))throw Error("Unsafe changed path");
   const manifest=[...entries.values()].map(({name,sha,size,readable})=>({name,sha,size,readable}));
+  const baseManifest=[...baseEntries.values()].map(({name,sha,size,readable})=>({name,sha,size,readable}));
   async function read(name,version="head"){
     if(!["head","base"].includes(version))throw Error("Unsupported source version");
     const entry=(version==="head"?entries:baseEntries).get(name);
@@ -127,6 +128,6 @@ async function openCheckout(directory, baseRef) {
     if(/^(?:old mode|new mode|deleted file mode|new file mode) (?:120000|160000)$/m.test(value))return {name,omitted:"Non-regular change"};
     return {name,patch:value,lines:changedLines(value)};
   }
-  return {root,head,base,ancestor,names,manifest,read,list,search,patch,assertCurrent};
+  return {root,head,base,ancestor,names,manifest,baseManifest,read,list,search,patch,assertCurrent};
 }
 module.exports={openCheckout,changedLines};

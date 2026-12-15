@@ -4,7 +4,7 @@ const path=require("node:path");
 const {createHash,randomUUID}=require("node:crypto");
 const {imports}=require("./discovery");
 const MAX_FILES=10000,MAX_CACHE_BYTES=64*1024*1024,MAX_RECORDS=500;
-const SCHEMA=3;
+const SCHEMA=4;
 const {semanticChunks,hybridSearch}=require("./retrieval");
 function language(name){
   if(/\.[cm]?jsx?$/i.test(name))return "javascript";
@@ -34,7 +34,8 @@ function extractSource(tree,source){
     const node=stack.pop();
     if(/^(?:function_declaration|function_definition|class_declaration|class_definition|interface_declaration|type_alias_declaration|method_definition|variable_declarator)$/.test(node.type)){
       const n=node.childForFieldName("name");
-      if(n&&/^[\w$]+$/.test(n.text))symbols.push({name:n.text,kind:node.type,line:n.startPosition.row+1});
+      if(n&&/^[\w$]+$/.test(n.text))symbols.push({name:n.text,kind:node.type,line:n.startPosition.row+1,startLine:node.startPosition.row+1,
+        endLine:node.endPosition.row+(node.endPosition.column===0?0:1),fingerprint:hash(node.text)});
     }
     if(/^(?:call_expression|call)$/.test(node.type)){
       const n=node.childForFieldName("function");
