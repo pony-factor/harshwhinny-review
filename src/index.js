@@ -10,6 +10,7 @@ const {verifyFindings}=require("./verification");
 const {normalizeReproductions}=require("./regression");
 const {reproduceFindings,normalizeFindingReproductions,compactFindingReproductions}=require("./finding-reproduction");
 const {changedFileContext}=require("./file-context");
+const {withReviewBudget}=require("./review-budget");
 const {selectReviewLenses,lensInstructions}=require("./review-lenses");
 const {linkedContext}=require("./linked-context");
 const {githubFeedback}=require("./github-feedback");
@@ -73,7 +74,10 @@ async function evidence(index,request,testEvidence,related,graph,graphOptions){
   if(typeof request?.listPrefix==="string")return index.list(request.listPrefix,request.offset??0,request.version??"head");
   throw Error("Invalid context request");
 }
-async function reviewCheckout({directory,baseRef,runSession,checks=[],relatedCheckouts=[],graphOptions,rustCodegraph,scipIndexes,approveCodegraph,codeReviewGraph,feedbackDirectory,githubPullRequest,githubHistory,runVerifier,runCouncil,primaryFamily,councilFamily,reproductions=[],approveProbe,signal,onProgress=()=>{}}){
+async function reviewCheckout(options){
+  return withReviewBudget(options,reviewCheckoutInternal);
+}
+async function reviewCheckoutInternal({directory,baseRef,runSession,checks=[],relatedCheckouts=[],graphOptions,rustCodegraph,scipIndexes,approveCodegraph,codeReviewGraph,feedbackDirectory,githubPullRequest,githubHistory,runVerifier,runCouncil,primaryFamily,councilFamily,reproductions=[],approveProbe,signal,onProgress=()=>{}}){
   if(typeof runSession!=="function")throw Error("Sweetiebot session adapter required");
   const index=await openCheckout(directory,baseRef);
   const prContext=githubPullRequest?await linkedContext({...githubPullRequest,index,signal}):undefined;
