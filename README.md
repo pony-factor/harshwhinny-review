@@ -4,7 +4,7 @@ Ephemeral checkout-scoped code review for Sweetiebot GPT worker windows and the 
 
 ## Engine
 
-Node 20+; run `npm test`. The active local checkout must be clean: the engine reads exact tracked Git objects from its HEAD and resolves the supplied PR base to a unique merge base. Untracked and ignored files, common credential paths, symlinks, and submodules are excluded. The host must also screen tracked content for secrets before sending it to GPT. Workers review every changed path and can request related source ranges or paginated literal searches. Context and cache are in memory only. Oversized, binary, protected, and failed reviews are explicitly incomplete and block automatic publication. A final GPT session synthesizes the overall review.
+Node 20+; run `npm test`. The active local checkout must be clean: the engine reads exact tracked Git objects from its HEAD and resolves the supplied PR base to a unique merge base. Untracked and ignored files, common credential paths, symlinks, and submodules are excluded. The host must also screen tracked content for secrets before sending it to GPT. Workers review every changed path and can request related source ranges from HEAD or the common ancestor, paginated file inventories, or paginated literal searches. Context and cache are in memory only. Oversized, binary, protected, and failed reviews are explicitly incomplete and block automatic publication. A final GPT session synthesizes the overall review.
 
 ## Sweetiebot host contract
 

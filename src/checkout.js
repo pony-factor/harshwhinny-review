@@ -8,7 +8,7 @@ const MAX_PATCH = 48 * 1024;
 const SHA = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/i;
 
 async function git(root, args, maxBuffer=16*1024*1024) {
-  return (await exec("git", ["--no-optional-locks", ...args], {
+  return (await exec("git", ["--no-optional-locks","--literal-pathspecs", ...args], {
     cwd:root, encoding:"buffer", maxBuffer, timeout:30000,
     env:{...process.env,GIT_TERMINAL_PROMPT:"0",GIT_OPTIONAL_LOCKS:"0"}
   })).stdout;
@@ -59,26 +59,42 @@ async function openCheckout(directory, baseRef) {
   await assertCurrent();
   const ancestors=text(await git(root,["merge-base","--all",base,head])).trim().split(/\s+/);
   if(ancestors.length!==1 || !SHA.test(ancestors[0]))throw Error("No unique merge base");
-  const ancestor=ancestors[0], entries=new Map(), cache=new Map();
-  for(const row of records(await git(root,["ls-tree","-r","-z","-l",head]))){
+  const ancestor=ancestors[0], cache=new Map();
+  async function inventory(revision){
+    const entries=new Map();
+    for(const row of records(await git(root,["ls-tree","-r","-z","-l",revision]))){
     const m=/^(\d+) (\w+) ([a-f0-9]+)\s+(\d+|-)\t([\s\S]+)$/.exec(row);
     if(!m || !safePath(m[5]))throw Error("Unsupported tree entry");
     const [,mode,type,sha,size,name]=m;
     entries.set(name,{name,sha,size:size==="-"?null:Number(size),
       readable:type==="blob" && /^100(?:644|755)$/.test(mode) && !sensitive(name) && Number(size)<=MAX_FILE});
   }
+    return entries;
+  }
+  const [entries,baseEntries]=await Promise.all([inventory(head),inventory(ancestor)]);
   const names=records(await git(root,["diff","--name-only","-z","--no-renames",ancestor,head,"--"]));
   if(names.some(name=>!safePath(name)))throw Error("Unsafe changed path");
   const manifest=[...entries.values()].map(({name,size,readable})=>({name,size,readable}));
-  async function read(name){
-    const entry=entries.get(name);
+  async function read(name,version="head"){
+    if(!["head","base"].includes(version))throw Error("Unsupported source version");
+    const entry=(version==="head"?entries:baseEntries).get(name);
     if(!entry?.readable)return {name,omitted:"Unavailable, sensitive, non-regular, or oversized file"};
-    if(!cache.has(name)){
+    const key=version+":"+name;
+    if(!cache.has(key)){
       const bytes=await git(root,["cat-file","blob",entry.sha],MAX_FILE+1024);
       if(cache.size>=128)cache.delete(cache.keys().next().value);
-      cache.set(name,isUtf8(bytes)&&!bytes.includes(0)?{name,text:bytes.toString("utf8")}:{name,omitted:"Binary file"});
+      cache.set(key,isUtf8(bytes)&&!bytes.includes(0)?{name,version,text:bytes.toString("utf8")}:{name,version,omitted:"Binary file"});
     }
-    return cache.get(name);
+    return cache.get(key);
+  }
+  function list(prefix="",offset=0,version="head"){
+    if(typeof prefix!=="string"||prefix.length>200||
+      !Number.isSafeInteger(offset)||offset<0||!["head","base"].includes(version))
+      throw Error("Invalid inventory request");
+    const all=version==="head"?manifest:[...baseEntries.values()].map(({name,size,readable})=>({name,size,readable}));
+    const matching=all.filter(item=>item.readable&&item.name.startsWith(prefix));
+    const files=matching.slice(offset,offset+100);
+    return {files,total:matching.length,nextOffset:offset+files.length<matching.length?offset+files.length:null,version};
   }
   async function search(query,offset=0){
     if(typeof query!=="string" || !query.trim() || query.length>160 ||
@@ -110,6 +126,6 @@ async function openCheckout(directory, baseRef) {
     if(/^(?:old mode|new mode|deleted file mode|new file mode) (?:120000|160000)$/m.test(value))return {name,omitted:"Non-regular change"};
     return {name,patch:value,lines:changedLines(value)};
   }
-  return {root,head,base,ancestor,names,manifest,read,search,patch,assertCurrent};
+  return {root,head,base,ancestor,names,manifest,read,list,search,patch,assertCurrent};
 }
 module.exports={openCheckout,changedLines};

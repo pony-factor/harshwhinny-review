@@ -22,6 +22,10 @@ test("indexes current checkout and excludes protected paths",async t=>{
   const {root,base}=await fixture(t),index=await openCheckout(root,base);
   assert.deepEqual(index.names,["validator.js"]);
   assert.match((await index.read("caller.js")).text,/callValidator/);
+  assert.equal((await index.read("validator.js","base")).text,"old();\n");
+  assert.equal((await index.read("validator.js","head")).text,"newCall();\n");
+  assert.deepEqual(index.list("").files.map(x=>x.name),["caller.js","validator.js"]);
+  assert.equal(index.list("validator",0,"base").total,1);
   assert.ok((await index.read(".env")).omitted);
   assert.ok((await index.read("../outside")).omitted);
   assert.equal((await index.search("callValidator")).hits[0].name,"caller.js");
@@ -50,4 +54,15 @@ test("publication uses exact revisions and nonblocking review",async()=>{
   assert.deepEqual(await publishReview({request,repository:"owner/repo",number:1,review}),{id:1});
   assert.equal(calls.at(-1)[1].body.event,"COMMENT");
   await assert.rejects(publishReview({request,repository:"owner/repo",number:1,review:{...review,complete:false}}),/complete/);
+});
+
+test("literal Git pathspecs cannot expand into unrelated diffs",async t=>{
+  const {root,base}=await fixture(t);
+  const git=(...args)=>execFileSync("git",args,{cwd:root,stdio:["ignore","pipe","pipe"]}).toString().trim();
+  await fs.writeFile(path.join(root,"[v]*.js"),"literal();\n");
+  git("add","--","[v]*.js");git("commit","-m","literal path");
+  const index=await openCheckout(root,base);
+  const change=await index.patch("[v]*.js");
+  assert.match(change.patch,/literal\(\)/);
+  assert.doesNotMatch(change.patch,/newCall/);
 });
