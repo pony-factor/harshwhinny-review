@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import {buildProjectIndexFromFiles} from "@lzehrung/codegraph-core";
+import {collectGraph} from "@lzehrung/codegraph-core/graphs";
 
 const root="/snapshot";
 const files=[];
@@ -19,12 +19,13 @@ const relative=value=>{
   const p=path.relative(root,path.resolve(root,value));
   return p&&!p.startsWith("../")&&p!==".."&&!path.isAbsolute(p)?p:null;
 };
-const index=await buildProjectIndexFromFiles(root,files,{cache:"off",threads:1,useNativeWorkers:false,graph:{resolveNodeModules:false}});
+// Only file dependency edges are needed; avoid constructing the full symbol index.
+const graph=await collectGraph(root,files,{threads:1,resolveNodeModules:false});
 const allowed=new Set(files.map(relative));
-const nodes=[...index.graph.nodes].map(relative).filter(x=>allowed.has(x));
+const nodes=[...graph.nodes].map(relative).filter(x=>allowed.has(x));
 const edges=[];
 let truncated=false;
-for(const edge of index.graph.edges){
+for(const edge of graph.edges){
   if(edge.to?.type!=="file")continue;
   const from=relative(edge.from),to=relative(edge.to.path);
   if(!allowed.has(from)||!allowed.has(to)||from===to)continue;

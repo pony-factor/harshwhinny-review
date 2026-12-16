@@ -24,6 +24,7 @@ const {loadRustCodegraph}=require("./rust-codegraph");
 const {loadScip}=require("./scip");
 const {codegraphImpact}=require("./codegraph-core");
 const {loadCodeReviewGraph}=require("./code-review-graph");
+const {automaticScip}=require("./automatic-scip");
 const {automaticCodeReviewGraph}=require("./automatic-code-review-graph");
 const {normalizeAssessment}=require("./assessment");
 const {findingMetadata,prioritizeFindings}=require("./finding-quality");
@@ -83,7 +84,7 @@ async function evidence(index,request,testEvidence,related,graph,graphOptions){
 async function reviewCheckout(options){
   return withReviewBudget(options,reviewCheckoutInternal);
 }
-async function reviewCheckoutInternal({directory,baseRef,runSession,checks=[],relatedCheckouts=[],graphOptions,rustCodegraph,scipIndexes,approveCodegraph,codeReviewGraph,generateCodeReviewGraph=true,feedbackDirectory,osvReports,requestDependencyScan=false,gitleaksReports,semgrepReports,githubChecks,githubPullRequest,githubHistory,runVerifier,runCouncil,primaryFamily,councilFamily,reproductions=[],approveProbe,signal,onProgress=()=>{}}){
+async function reviewCheckoutInternal({directory,baseRef,runSession,checks=[],relatedCheckouts=[],graphOptions,rustCodegraph,scipIndexes,generateScip=true,approveCodegraph,codeReviewGraph,generateCodeReviewGraph=true,feedbackDirectory,osvReports,requestDependencyScan=false,gitleaksReports,semgrepReports,githubChecks,githubPullRequest,githubHistory,runVerifier,runCouncil,primaryFamily,councilFamily,reproductions=[],approveProbe,signal,onProgress=()=>{}}){
   if(typeof runSession!=="function")throw Error("Sweetiebot session adapter required");
   const index=await openCheckout(directory,baseRef);
   const secretScan=requireCleanGitleaks(index,gitleaksReports,{relatedCheckouts,signal});
@@ -98,7 +99,7 @@ async function reviewCheckoutInternal({directory,baseRef,runSession,checks=[],re
   const prImpact=await analyzePullRequest(index,graph,{signal});
   const impactEvidence=prImpact.summary;
   const rustGraph=await loadRustCodegraph(index,rustCodegraph,signal);
-  const scip=loadScip(index,scipIndexes);
+  const scip=scipIndexes===undefined?await automaticScip(index,{enabled:generateScip,signal}):loadScip(index,scipIndexes);
   const codegraph=await codegraphImpact(index,{approveCodegraph,signal});
   const externalGraph=codeReviewGraph===undefined?await automaticCodeReviewGraph(index,{enabled:generateCodeReviewGraph,signal}):loadCodeReviewGraph(index,codeReviewGraph);
   const feedback=feedbackDirectory?await relevantFeedback({root:index.root,storageDirectory:feedbackDirectory,paths:index.names}):[];

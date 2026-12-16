@@ -1,1 +1,3 @@
 @lzehrung/codegraph-core ships production npm dependencies. Their license files and package metadata remain in its installed node_modules. codegraph is licensed under the repository LICENSE file.
+
+smol-toml@1.9.1 is installed explicitly because Codegraph's graph API imports it at runtime. Its package license and metadata remain in node_modules.
