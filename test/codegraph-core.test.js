@@ -44,7 +44,14 @@ test("unavailable runner preserves native review fallback",async()=>{
 test("real Codegraph image resolves a TypeScript file dependency",{skip:process.env.HARSHWHINNY_CODEGRAPH_SMOKE!=="1"},async()=>{
   const index=fixture();
   index.read=async(name)=>({text:name==="src/core.ts"?"export function core(){return 1;}\n":"import {core} from './core';\nexport const value=core();\n"});
-  const r=await codegraphImpact(index,{approveCodegraph:async()=>true});
+  // Only this synthetic fixture exposes subprocess diagnostics; production reviews remain redacted.
+  const execute=require("node:util").promisify(require("node:child_process").execFile);
+  const r=await codegraphImpact(index,{approveCodegraph:async()=>true,execute:async(cmd,args,opts)=>{
+    try{return await execute(cmd,args,opts);}
+    catch(error){if(args.includes("run"))console.error("Codegraph smoke subprocess:",error.stderr||error.message);throw error;}
+  }});
   assert.equal(r.summary.head.status,"available",JSON.stringify(r.summary));
+  assert.equal(r.summary.base.status,"available",JSON.stringify(r.summary));
   assert.ok(r.forFile("src/core.ts").head.affected.some(x=>x.path==="src/caller.ts"));
+  assert.ok(r.forFile("src/core.ts").base.affected.some(x=>x.path==="src/caller.ts"));
 });
