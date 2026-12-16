@@ -23,6 +23,7 @@ const {loadRustCodegraph}=require("./rust-codegraph");
 const {loadScip}=require("./scip");
 const {codegraphImpact}=require("./codegraph-core");
 const {loadCodeReviewGraph}=require("./code-review-graph");
+const {automaticCodeReviewGraph}=require("./automatic-code-review-graph");
 const {normalizeAssessment}=require("./assessment");
 const {findingMetadata,prioritizeFindings}=require("./finding-quality");
 const MAX=96*1024, CONTEXT=24*1024;
@@ -81,7 +82,7 @@ async function evidence(index,request,testEvidence,related,graph,graphOptions){
 async function reviewCheckout(options){
   return withReviewBudget(options,reviewCheckoutInternal);
 }
-async function reviewCheckoutInternal({directory,baseRef,runSession,checks=[],relatedCheckouts=[],graphOptions,rustCodegraph,scipIndexes,approveCodegraph,codeReviewGraph,feedbackDirectory,osvReports,gitleaksReports,semgrepReports,githubChecks,githubPullRequest,githubHistory,runVerifier,runCouncil,primaryFamily,councilFamily,reproductions=[],approveProbe,signal,onProgress=()=>{}}){
+async function reviewCheckoutInternal({directory,baseRef,runSession,checks=[],relatedCheckouts=[],graphOptions,rustCodegraph,scipIndexes,approveCodegraph,codeReviewGraph,generateCodeReviewGraph=true,feedbackDirectory,osvReports,gitleaksReports,semgrepReports,githubChecks,githubPullRequest,githubHistory,runVerifier,runCouncil,primaryFamily,councilFamily,reproductions=[],approveProbe,signal,onProgress=()=>{}}){
   if(typeof runSession!=="function")throw Error("Sweetiebot session adapter required");
   const index=await openCheckout(directory,baseRef);
   const secretScan=requireCleanGitleaks(index,gitleaksReports,{relatedCheckouts,signal});
@@ -98,7 +99,7 @@ async function reviewCheckoutInternal({directory,baseRef,runSession,checks=[],re
   const rustGraph=await loadRustCodegraph(index,rustCodegraph,signal);
   const scip=loadScip(index,scipIndexes);
   const codegraph=await codegraphImpact(index,{approveCodegraph,signal});
-  const externalGraph=loadCodeReviewGraph(index,codeReviewGraph);
+  const externalGraph=codeReviewGraph===undefined?await automaticCodeReviewGraph(index,{enabled:generateCodeReviewGraph,signal}):loadCodeReviewGraph(index,codeReviewGraph);
   const feedback=feedbackDirectory?await relevantFeedback({root:index.root,storageDirectory:feedbackDirectory,paths:index.names}):[];
   const history=githubHistory?await githubFeedback({...githubHistory,index,signal}):undefined;
   if(runVerifier===runSession)throw Error("Verifier must be a separate session adapter");
