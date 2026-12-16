@@ -11,6 +11,7 @@ const {normalizeReproductions}=require("./regression");
 const {reproduceFindings,normalizeFindingReproductions,compactFindingReproductions}=require("./finding-reproduction");
 const {changedFileContext}=require("./file-context");
 const {loadOsv}=require("./osv");
+const {scanDependencies}=require("./scan-dependencies");
 const {requireCleanGitleaks}=require("./gitleaks");
 const {loadSemgrep}=require("./semgrep");
 const {remoteChecks}=require("./remote-checks");
@@ -83,13 +84,13 @@ async function evidence(index,request,testEvidence,related,graph,graphOptions){
 async function reviewCheckout(options){
   return withReviewBudget(options,reviewCheckoutInternal);
 }
-async function reviewCheckoutInternal({directory,baseRef,runSession,checks=[],relatedCheckouts=[],graphOptions,rustCodegraph,scipIndexes,generateScip=true,approveCodegraph,codeReviewGraph,generateCodeReviewGraph=true,feedbackDirectory,osvReports,gitleaksReports,semgrepReports,githubChecks,githubPullRequest,githubHistory,runVerifier,runCouncil,primaryFamily,councilFamily,reproductions=[],approveProbe,signal,onProgress=()=>{}}){
+async function reviewCheckoutInternal({directory,baseRef,runSession,checks=[],relatedCheckouts=[],graphOptions,rustCodegraph,scipIndexes,generateScip=true,approveCodegraph,codeReviewGraph,generateCodeReviewGraph=true,feedbackDirectory,osvReports,requestDependencyScan=false,gitleaksReports,semgrepReports,githubChecks,githubPullRequest,githubHistory,runVerifier,runCouncil,primaryFamily,councilFamily,reproductions=[],approveProbe,signal,onProgress=()=>{}}){
   if(typeof runSession!=="function")throw Error("Sweetiebot session adapter required");
   const index=await openCheckout(directory,baseRef);
   const secretScan=requireCleanGitleaks(index,gitleaksReports,{relatedCheckouts,signal});
   const prContext=githubPullRequest?await linkedContext({...githubPullRequest,index,signal}):undefined;
   const testEvidence=normalizeCheckEvidence(checks,index.head);
-  const osv=loadOsv(index,osvReports);
+  const osv=osvReports===undefined?await scanDependencies(index,{requested:requestDependencyScan,signal}):loadOsv(index,osvReports);
   const semgrep=loadSemgrep(index,semgrepReports,signal);
   const remoteCI=githubChecks?await remoteChecks({...githubChecks,index,signal}):undefined;
   const regressionEvidence=normalizeReproductions(reproductions,index.head,index.ancestor);

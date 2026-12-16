@@ -85,7 +85,7 @@ function createSessionAdapter({vscode,repository,project,createHandoff,openWorkf
 }
 
 async function reviewInSweetiebot({vscode,sweetiebotRoot,directory,baseRef,repository,approvePrompt,signal,
-  checks=[],approveCheck,relatedCheckouts=[],graphOptions,rustCodegraph,scipIndexes,generateScip,approveCodegraph,codeReviewGraph,generateCodeReviewGraph,feedbackDirectory,osvReports,gitleaksReports,semgrepReports,reviewBudget,includeRemoteChecks=false,number,includeLinkedContext=false,learnFromGitHub=false,modelSession,verify=false,verifierSession,council=false,councilSession,primaryFamily,councilFamily,reproduce=[],approveReproduction,approveProbe,onProgress}){
+  checks=[],approveCheck,relatedCheckouts=[],graphOptions,rustCodegraph,scipIndexes,generateScip,approveCodegraph,codeReviewGraph,generateCodeReviewGraph,feedbackDirectory,osvReports,requestDependencyScan,gitleaksReports,semgrepReports,reviewBudget,includeRemoteChecks=false,number,includeLinkedContext=false,learnFromGitHub=false,modelSession,verify=false,verifierSession,council=false,councilSession,primaryFamily,councilFamily,reproduce=[],approveReproduction,approveProbe,onProgress}){
   // sweetiebotRoot is the trusted installed extension root, never the reviewed
   // checkout. Import the host's own transport and project configuration.
   const host=path.join(sweetiebotRoot,"extension");
@@ -114,7 +114,7 @@ async function reviewInSweetiebot({vscode,sweetiebotRoot,directory,baseRef,repos
     }
     const checkEvidence=await runApprovedChecks({directory,baseRef,checks,approveCheck,signal});
     const reproductions=await reproduceRegressions({directory,baseRef,checks:reproduce,approve:approveReproduction,signal});
-    return await reviewCheckout({directory,baseRef,runSession:modelSession||adapter.runSession,runVerifier:verifierSession||verifier?.runSession,runCouncil:councilSession||councilAdapter?.runSession,primaryFamily,councilFamily,signal,checks:checkEvidence,relatedCheckouts,graphOptions,rustCodegraph,scipIndexes,generateScip,approveCodegraph,codeReviewGraph,generateCodeReviewGraph,feedbackDirectory,osvReports,gitleaksReports,semgrepReports,reviewBudget,githubChecks,githubPullRequest,githubHistory,reproductions,approveProbe,onProgress});
+    return await reviewCheckout({directory,baseRef,runSession:modelSession||adapter.runSession,runVerifier:verifierSession||verifier?.runSession,runCouncil:councilSession||councilAdapter?.runSession,primaryFamily,councilFamily,signal,checks:checkEvidence,relatedCheckouts,graphOptions,rustCodegraph,scipIndexes,generateScip,approveCodegraph,codeReviewGraph,generateCodeReviewGraph,feedbackDirectory,osvReports,requestDependencyScan,gitleaksReports,semgrepReports,reviewBudget,githubChecks,githubPullRequest,githubHistory,reproductions,approveProbe,onProgress});
   }
   finally{adapter.dispose();verifier?.dispose();councilAdapter?.dispose();}
 }
