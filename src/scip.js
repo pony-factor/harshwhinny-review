@@ -1,5 +1,6 @@
 "use strict";
-// SCIP JSON is optional host-supplied evidence, never a source reader or runner.
+// SCIP JSON or binary input is optional host-supplied evidence.
+const {decodeScip}=require("./scip-binary");
 const MAX_BYTES=32*1024*1024,MAX_DOCS=10000,MAX_RECORDS=200000,MAX_HITS=12,MAX_PER_SYMBOL=48,MAX_DEFS=24;
 const TEST=/(?:^|\/)(?:tests?|specs?|__tests__|e2e)(?:\/|$)|[._-](?:test|spec)\.[^/]+$|(?:^|\/)test_[^/]+\.py$/i;
 const field=(o,camel,snake)=>o?.[camel]??o?.[snake];
@@ -33,7 +34,11 @@ function loadVersion(index,entry,version){
   const revision=version==="head"?index.head:index.ancestor;
   if(entry===undefined)return {status:"not supplied"};
   if(entry?.revision!==revision)return unavailable(revision,"SCIP export revision does not match snapshot");
-  const data=entry.index;
+  let data=entry.index;
+  if(entry.binary!==undefined){
+    if(data!==undefined)return unavailable(revision,"Ambiguous SCIP input");
+    try{data=decodeScip(entry.binary);}catch{return unavailable(revision,"Invalid or oversized SCIP binary");}
+  }
   if(!data||!Array.isArray(data.documents)||data.documents.length>MAX_DOCS)return unavailable(revision,"Invalid or oversized SCIP index");
   try{if(Buffer.byteLength(JSON.stringify(data))>MAX_BYTES)return unavailable(revision,"SCIP index exceeds byte budget");}
   catch{return unavailable(revision,"SCIP index is not JSON serializable");}

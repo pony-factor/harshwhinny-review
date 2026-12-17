@@ -1,6 +1,7 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs/promises"),path=require("node:path");
 const {codegraphImpact,containerArgs,normalizeGraph,impact,IMAGE}=require("../src/codegraph-core");
+const {execFile}=require("node:child_process"),{promisify}=require("node:util");
 const files=[{name:"src/core.ts",readable:true},{name:"src/caller.ts",readable:true},{name:".env",readable:false}];
 function fixture(){
   return {head:"a".repeat(40),ancestor:"b".repeat(40),names:["src/core.ts"],manifest:files,baseManifest:files,
@@ -44,14 +45,25 @@ test("unavailable runner preserves native review fallback",async()=>{
 test("real Codegraph image resolves a TypeScript file dependency",{skip:process.env.HARSHWHINNY_CODEGRAPH_SMOKE!=="1"},async()=>{
   const index=fixture();
   index.read=async(name)=>({text:name==="src/core.ts"?"export function core(){return 1;}\n":"import {core} from './core';\nexport const value=core();\n"});
-  // Only this synthetic fixture exposes subprocess diagnostics; production reviews remain redacted.
-  const execute=require("node:util").promisify(require("node:child_process").execFile);
+  // Only this synthetic fixture may expose container diagnostics to CI. Keep
+  // production fallback messages free of arbitrary repository content.
+  const exec=promisify(execFile);
+  const diagnostics=[];
   const r=await codegraphImpact(index,{approveCodegraph:async()=>true,execute:async(cmd,args,opts)=>{
-    try{return await execute(cmd,args,opts);}
-    catch(error){if(args.includes("run"))console.error("Codegraph smoke subprocess:",error.stderr||error.message);throw error;}
+    try{
+      const result=await exec(cmd,args,opts);
+      if(args.includes("run")){
+        try{JSON.parse(result.stdout);}catch(error){diagnostics.push(String(error),result.stdout,result.stderr);}
+      }
+      return result;
+    }catch(error){
+      if(args.includes("run"))diagnostics.push(String(error),error.stdout,error.stderr);
+      throw error;
+    }
   }});
-  assert.equal(r.summary.head.status,"available",JSON.stringify(r.summary));
-  assert.equal(r.summary.base.status,"available",JSON.stringify(r.summary));
-  assert.ok(r.forFile("src/core.ts").head.affected.some(x=>x.path==="src/caller.ts"));
-  assert.ok(r.forFile("src/core.ts").base.affected.some(x=>x.path==="src/caller.ts"));
+  const detail=JSON.stringify({summary:r.summary,diagnostics});
+  for(const version of ["head","base"]){
+    assert.equal(r.summary[version].status,"available",detail);
+    assert.ok(r.forFile("src/core.ts")[version].affected.some(x=>x.path==="src/caller.ts"),detail);
+  }
 });

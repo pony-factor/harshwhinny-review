@@ -154,6 +154,52 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  scip-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: docker build --tag harshwhinny-scip-typescript:0.6.2 tools/scip-typescript
+      - run: node --test test/automatic-scip.test.js
+        env:
+          HARSHWHINNY_SCIP_SMOKE: '1'
+
+  code-review-graph-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: docker build --tag harshwhinny-code-review-graph:82ee979 tools/code-review-graph
+      - run: node --test test/automatic-code-review-graph.test.js
+        env:
+          HARSHWHINNY_CRG_SMOKE: '1'
+
+  osv-scanner-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: python3 tools/osv-scanner/create-test-database.py "$RUNNER_TEMP/osv-db"
+      - run: docker build --build-context osv-db="$RUNNER_TEMP/osv-db" --tag harshwhinny-osv-scanner:2.7.1 tools/osv-scanner
+      - run: node --test test/scan-dependencies.test.js
+        env:
+          HARSHWHINNY_OSV_SMOKE: '1'
+
   semgrep-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 25
