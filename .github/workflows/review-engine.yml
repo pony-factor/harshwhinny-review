@@ -29,7 +29,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         node: [20, 22, 24]
-    runs-on: ${{ matrix.os }}
+    # macos-latest currently aliases macos-26 ARM64. Keep established check
+    # names and all Node versions while selecting that image explicitly.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-26' || matrix.os }}
     steps:
       - uses: actions/checkout@v4
         with:
