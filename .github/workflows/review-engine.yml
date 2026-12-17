@@ -29,7 +29,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         node: [20, 22, 24]
-    runs-on: ${{ matrix.os }}
+    # macos-latest currently aliases macos-26 ARM64. Keep established check
+    # names and all Node versions while selecting that image explicitly.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-26' || matrix.os }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -199,3 +201,18 @@ jobs:
       - run: node --test test/scan-dependencies.test.js
         env:
           HARSHWHINNY_OSV_SMOKE: '1'
+
+  semgrep-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: docker build --build-context semgrep-rules=tools/semgrep/test-rules --tag harshwhinny-semgrep:1.189.0 tools/semgrep
+      - run: node --test test/automatic-semgrep.test.js
+        env:
+          HARSHWHINNY_SEMGREP_SMOKE: '1'
